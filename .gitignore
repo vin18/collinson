@@ -1,0 +1,17 @@
+# Dependencies and test output
+node_modules/
+coverage/
+
+# Local configuration; keep a shareable example trackable
+.env
+.env.*
+!.env.example
+
+# Runtime databases, including SQLite journals/WAL files
+/data/
+*.sqlite
+*.sqlite-*
+
+# Runtime logs and macOS metadata
+*.log
+.DS_Store
