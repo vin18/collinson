@@ -1,0 +1,85 @@
+"""A city/town and country; coordinates and travel-radius input are not supported."""
+input LocationInput {
+  city: String!
+  countryCode: String!
+}
+
+type Query {
+  """Seven destination-local days including today, each with four activity entries."""
+  activityRankings(input: LocationInput!): ActivityRankingResult
+}
+
+enum ResultStatus { OK PARTIAL NOT_FOUND AMBIGUOUS }
+enum Activity { SKIING SURFING OUTDOOR_SIGHTSEEING INDOOR_SIGHTSEEING }
+enum ActivityStatus { SCORED NOT_APPLICABLE UNKNOWN_APPLICABILITY DATA_UNAVAILABLE }
+enum Rating { GOOD OKAY POOR }
+enum SourceStatus { FRESH UNAVAILABLE }
+
+type ActivityRankingResult {
+  status: ResultStatus!
+  """Candidates for ambiguous searches; empty for a resolved or not-found search."""
+  candidates: [Location!]!
+  location: Location
+  sources: ForecastSources
+  ranking: Ranking
+}
+
+type Location {
+  id: ID!
+  name: String!
+  countryCode: String!
+  region: String
+  latitude: Float!
+  longitude: Float!
+  timeZone: String!
+}
+
+type ForecastSources { weather: ForecastSource! marine: ForecastSource! }
+type ForecastSource {
+  status: SourceStatus!
+  """UTC ISO-8601 retrieval time, not forecast model initialization time."""
+  fetchedAt: String
+  """UTC ISO-8601 expiry; expired forecasts are never served as fallback."""
+  expiresAt: String
+  requestedDates: [String!]
+  grid: Coordinates
+  code: String
+}
+type Coordinates { latitude: Float! longitude: Float! }
+
+type Ranking {
+  timeZone: String!
+  evaluatedAt: String!
+  scoringVersion: String!
+  window: ActivityWindow!
+  days: [DailyRanking!]!
+}
+type ActivityWindow { start: String! end: String! }
+type DailyRanking {
+  date: String!
+  metrics: DailyMetrics!
+  activities: [ActivityRanking!]!
+}
+type DailyMetrics {
+  meanTemperatureC: Float
+  totalPrecipitationMm: Float
+  maxWindKmh: Float
+  minSnowDepthM: Float
+  maxWaveHeightM: Float
+}
+type ActivityRanking {
+  activity: Activity!
+  status: ActivityStatus!
+  """Good=3, Okay=2, Poor=1; null when not assessed."""
+  score: Int
+  rating: Rating
+  reasons: [RankingReason!]!
+}
+type RankingReason {
+  code: String
+  metric: String
+  value: Float
+  score: Int
+  rating: Rating
+  outdoorWeatherRating: Rating
+}

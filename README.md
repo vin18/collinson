@@ -1,12 +1,12 @@
 # Seven-day activity ranking service
 
-**Status: Phases 1–4 implemented and tested.** City/country input now flows through Open-Meteo adapters, persistent SQLite caching, and the ranking engine. A local CLI is available; GraphQL remains Phase 5.
+**Status: Phases 1–5 implemented and tested.** GraphQL now exposes the existing city/country → Open-Meteo → SQLite cache → ranking service. Both the local server and CLI are available.
 
 The planned backend accepts a city/town and country, then ranks skiing, surfing, outdoor sightseeing, and indoor sightseeing for each of seven dates, including today in the destination timezone. Weather must be persisted. Applicability is scoped to the city/town; coordinates supplied by clients, reverse geocoding, and travel-radius searches are outside v1.
 
 ## Setup and verification
 
-Runtime: Node.js **25.8.2** (pinned to the locally verified version), npm **11.11.1**. This increment uses JavaScript ES modules, JSDoc, and Node's built-in test runner. There are no third-party dependencies or compilation step. TypeScript was proposed earlier but is not installed for this minimal increment.
+Runtime: Node.js **25.8.2** (pinned to the locally verified version), npm **11.11.1**. This increment uses JavaScript ES modules, JSDoc, and Node's built-in test runner. The only third-party dependency is pinned GraphQL.js **16.15.0**. There is no compilation step. TypeScript was proposed earlier but is not installed for this minimal increment.
 
 ```sh
 cd /Users/vinitraut/dev/collinson
@@ -16,7 +16,45 @@ npm test
 npm run check
 ```
 
-`npm test` runs deterministic tests with fake HTTP responses and in-memory/temporary SQLite databases; no external database server, network, or API keys are required. `npm run check` recursively checks JavaScript syntax; it is not a TypeScript type check. SQLite uses the pinned Node runtime's built-in `node:sqlite` module, so there are still no third-party packages.
+`npm test` runs deterministic tests with fake HTTP responses and in-memory/temporary SQLite databases; no external database server, network, or API keys are required. `npm run check` recursively checks JavaScript syntax; it is not a TypeScript type check. SQLite uses the pinned Node runtime's built-in `node:sqlite` module. Automated HTTP tests bind ephemeral loopback ports and never call external APIs.
+
+## Start the GraphQL server
+
+```sh
+npm start
+```
+
+The server listens at `http://127.0.0.1:4000/graphql` and uses `./data/rankings.sqlite`. Set `PORT` and/or `DB_PATH` to override those defaults. It is a local JSON API with no frontend, GraphiQL, or authentication layer. Ctrl-C/SIGTERM stops accepting requests, drains active requests, and closes SQLite.
+
+Send a query:
+
+```sh
+curl -sS http://127.0.0.1:4000/graphql \
+  -H 'Content-Type: application/json' \
+  --data-binary '{"query":"query Rankings($input: LocationInput!) { activityRankings(input: $input) { status candidates { id name countryCode region } location { name timeZone } sources { weather { status fetchedAt expiresAt } marine { status code } } ranking { evaluatedAt scoringVersion days { date activities { activity status score rating } } } } }","variables":{"input":{"city":"Mumbai","countryCode":"IN"}}}'
+```
+
+The schema is in `src/graphql/schema.graphql`. The single query is:
+
+```graphql
+activityRankings(input: LocationInput!): ActivityRankingResult
+```
+
+The response has `status: OK | PARTIAL | NOT_FOUND | AMBIGUOUS`. Successful/partial results include `location`, `sources`, and `ranking`; not-found/ambiguous results have null ranking/location/sources and an empty/populated candidate list. `candidates` is always an array. Unknown applicability remains null-scored in the default server, just as in the CLI; weather alone does not establish activity availability.
+
+GraphQL supports variables, operation names, aliases, fragments, and selected fields through GraphQL.js. The public schema has typed activity/status/rating enums and nullable scores/metrics. Source fetch/expiry timestamps are **UTC ISO-8601 strings** at this boundary (the internal service and CLI still use epoch milliseconds). No custom timestamp scalar or change to the stored representation is needed.
+
+### GraphQL errors and HTTP behavior
+
+- `POST /graphql` accepts a single JSON request object with `query`, optional `variables`, and optional `operationName`.
+- Syntax/schema/variable-coercion/envelope failures return HTTP 400 with `errors[].extensions.code` (`GRAPHQL_PARSE_FAILED`, `GRAPHQL_VALIDATION_FAILED`, `BAD_USER_INPUT`, or `BAD_REQUEST`). No resolver/provider I/O is performed for these request failures.
+- Once execution begins, resolver errors return HTTP 200 with `data.activityRankings: null` and an error code: `BAD_USER_INPUT`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_INVALID_RESPONSE`, `STORAGE_ERROR`, or `INTERNAL_SERVER_ERROR`. Domain input errors retain field-level `issues`.
+- Operational errors use fixed public messages; unexpected errors do not expose stack traces, SQL, provider messages, or causes.
+- Location not-found/ambiguity and partial forecasts are normal typed data outcomes, not GraphQL exceptions.
+- Unsupported methods return 405; other paths 404; non-JSON content 415; bodies exceeding 64 KiB return 413. Parsing is capped at 10,000 GraphQL tokens. Mutation/subscription operations, batched request arrays, GET queries, and UI routes are not supported.
+- Responses use `application/json` and `Cache-Control: no-store`. This prevents HTTP response reuse while preserving the existing one-hour database forecast cache.
+
+This is a minimal local JSON transport, not a claim of full GraphQL-over-HTTP content negotiation or production query-cost controls. The service, scoring rules, and database-swapping boundary are unchanged.
 
 ## Implemented input contract
 
@@ -203,16 +241,18 @@ try {
 
 ## Verification
 
-**68 tests pass:** 38 existing tests plus 30 adapter, persistence, cache, and integration tests. Cases cover normalization/precipitation alignment, country filtering, provider timeouts and throttling, durable reuse after reopening SQLite, exact TTL expiry, no expired fallback, partial sources, midnight/configuration invalidation, known gaps, concurrent requests, storage errors, and a database-independent service using an in-memory repository.
+**82 tests pass:** 68 existing tests plus 14 Phase 5 GraphQL/API/HTTP cases. New tests cover actual schema execution, input coercion, nullable scores/reasons/source metadata, all location outcomes, marine partial results, safe error codes, named operations/selection sets, bounded JSON transport, and persisted reuse after reopening SQLite through the GraphQL layer.
 
-The initial Phase 3/4 test-first run had 23 new failing cases with the 38 existing cases passing. Seven further integration cases and regression assertions exercise full component wiring and uncovered failures. Final `npm test` and `npm run check` pass. Tests never depend on live weather.
+The first Phase 5 test run had all 14 new tests failing against stubs while all 68 prior tests passed. After implementation, `npm test` and `npm run check` pass. Automated tests use fake provider responses and temporary/in-memory databases; none depend on live weather.
 
-A separate live smoke check on **2026-12-13** successfully resolved Mumbai and fetched land/marine data for seven dates. It made three upstream calls initially; after closing/reopening SQLite, the repeat request made zero additional upstream calls. Applicability remained unknown as designed. The temporary smoke database was removed.
+Separate live checks verified Open-Meteo/SQLite reuse in Phase 4. Phase 5 additionally starts the real server entry point on an ephemeral loopback port, queries Mumbai through HTTP, stops/restarts the process with the same temporary SQLite database, and checks that source timestamps are reused and shutdown is clean. Details and actual outcomes are recorded in NOTES.md.
 
 ## Remaining work
 
-Phases 3 and 4 are ready for review. Phase 5 will add the GraphQL server and public error/schema mapping. Later phases finish operational edge cases and reviewer handoff. See [NOTES.md](NOTES.md) for decisions, test evidence, and the incremental plan. No frontend, deployment, repository publication, or PostgreSQL adapter has been added.
+Phase 5 is ready for review. Phase 6 will finish operational failure/edge-case verification, followed by Phase 7 reviewer handoff. See [NOTES.md](NOTES.md) for decisions, test evidence, and the incremental plan. No frontend, deployment, repository publication, or PostgreSQL adapter has been added.
 
 ## Sources
 
 Weather data: [Open-Meteo Forecast API](https://open-meteo.com/en/docs). Waves: [Open-Meteo Marine API](https://open-meteo.com/en/docs/marine-weather-api). Location lookup: [Open-Meteo Geocoding API](https://open-meteo.com/en/docs/geocoding-api), based on GeoNames. Open-Meteo combines forecasts from national weather providers; provider/model acknowledgements are listed in the linked Weather and Marine documentation. No individual model is pinned in this version.
+
+GraphQL implementation reference: [GraphQL.js v16 request pipeline](https://www.graphql-js.org/api-v16/graphql/).

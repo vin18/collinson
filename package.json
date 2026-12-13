@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Activity ranking with Open-Meteo adapters and SQLite persistence",
+  "description": "GraphQL activity rankings with Open-Meteo and SQLite caching",
   "engines": {
     "node": "25.8.2"
   },
@@ -11,6 +11,10 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "check": "node scripts/check.js",
-    "rank": "node scripts/rank.js"
+    "rank": "node scripts/rank.js",
+    "start": "node scripts/server.js"
+  },
+  "dependencies": {
+    "graphql": "16.15.0"
   }
 }

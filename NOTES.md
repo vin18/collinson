@@ -1,6 +1,6 @@
 # Working notes
 
-Current status: Phases 3 and 4 implemented; all 68 tests pass. SQLite persistence, one-hour forecast caching with no expired fallback, and Open-Meteo integration are recorded in Session 7 and README. Earlier session entries describe the state at that time and may contain superseded proposals.
+Current status: Phase 5 GraphQL integration implemented; all 82 tests pass. Typed schema, JSON HTTP endpoint, safe error mapping, and server entry point are recorded in Session 8 and README. Earlier session entries describe the state at that time and may contain superseded proposals.
 
 ## Session 1 — 2026-12-10: specification review only
 
@@ -109,7 +109,7 @@ The user approved the simple threshold table before Phase 2 implementation. Thes
 
 ## Minimal architecture proposal
 
-Node.js and GraphQL are required. The implementation uses pinned Node 25.8.2, dependency-free JavaScript, and built-in SQLite behind an async repository contract. GraphQL wiring is Phase 5; PostgreSQL is a possible future repository implementation.
+Node.js and GraphQL are required. The implementation uses pinned Node 25.8.2, JavaScript, GraphQL.js 16.15.0, and built-in SQLite behind an async repository contract. GraphQL wiring is implemented; PostgreSQL remains a possible future repository implementation.
 
 `GraphQL resolver -> ranking service -> location/weather adapters + persistence boundary -> applicability checks and pure scoring functions`
 
@@ -118,7 +118,7 @@ Node.js and GraphQL are required. The implementation uses pinned Node 25.8.2, de
 - Provider adapters validate and normalize external data. The application owns date/coverage/freshness policy.
 - Persist normalized weather snapshots, source fetch/expiry timestamps, attempted dates, and source grid coordinates. SQLite serves as the persistent cache; policy is in the application service rather than the repository.
 - Clock, provider client, and repository are replaceable for tests. Avoid a plugin framework or generic infrastructure layers.
-- Reviewed public input: city/town and country, both required. Resolve canonical coordinates/timezone internally. Proposed single ranking query; return explicit not-found or ambiguous-location outcomes. No client coordinates, location-ID input, or radius parameter in v1. Country encoding is two-letter countryCode. Final GraphQL schema remains to be implemented in Phase 5.
+- Reviewed public input: city/town and country, both required. Resolve canonical coordinates/timezone internally. Proposed single ranking query; return explicit not-found or ambiguous-location outcomes. No client coordinates, location-ID input, or radius parameter in v1. Country encoding is two-letter countryCode. The Phase 5 schema now exposes activityRankings(input: LocationInput!) with required city and countryCode.
 
 ## High-level flow
 
@@ -148,7 +148,7 @@ Edge cases to retain: ambiguous city within a country, unknown city/country pair
 
 This is the current implementation plan, replacing the earlier coarse phase outline. Phases are reviewable increments, not calendar days. The seven-day requirement describes the forecast horizon.
 
-Status: Phases 0–2 completed for the reviewed scope. Phases 3–4 are implemented and ready for review (Session 7). Phases 5–7 have not started.
+Status: Phases 0–4 completed for the reviewed scope. Phase 5 is implemented and ready for review (Session 8). Phases 6–7 have not started.
 
 ### Working agreement for every phase
 
@@ -455,3 +455,39 @@ References: Open-Meteo Geocoding/Weather/Marine documentation linked in README; 
 User requested Git and .gitignore setup before continuing Phase 5, and commits for further phases. Verified that /Users/vinitraut/dev/collinson is already an independent Git repository on main, with no commits yet. Expanded .gitignore to cover runtime data and logs alongside dependencies, coverage, environment files, and SQLite sidecars; .env.example and package-lock.json remain trackable.
 
 Going forward, commit completed phase changes after the relevant tests/checks pass, with a concise phase-specific message. Do not publish or push unless requested. No initial commit was made in this setup step. Phase 5 implementation had not begun before this interruption; resume it when continuing the project.
+
+## Session 8 — Phase 5 GraphQL integration (2026-12-14)
+
+### Scope and history
+
+User authorized Phase 5 tests first, minimal GraphQL implementation, verification, and a commit. The prior write attempt was not executed because automatic approval review hit a usage limit. After the user resumed, verified that no GraphQL implementation had been written and the worktree was clean. Existing baseline commit was b9c3422; it was preserved.
+
+### Changes
+
+- Pinned GraphQL.js 16.15.0 as the only external dependency, with package-lock.json. Retained Node HTTP and the existing test runner; no Express/Apollo framework.
+- src/graphql/schema.graphql: one activityRankings query with required city/countryCode. Typed location/outcome/activity/rating/source enums and structured ranking/metrics/reasons. Scores and missing metrics remain nullable; candidates always an array.
+- src/graphql/api.js: parse/validate/execute pipeline, thin service resolver, and safe error mapping. Normal location ambiguity/not-found and partial weather remain data outcomes. Source timestamps convert to ISO strings only at the API boundary. No changes to scoring/cache/repository modules.
+- src/graphql/server.js: POST /graphql JSON transport, method/path/media/body checks, 64 KiB body limit and 10,000-token parser bound, JSON/no-store responses. Request errors use 400, resolver errors use 200 plus GraphQL errors. Unexpected failures are sanitized.
+- scripts/server.js and npm start: loopback port 4000 by default, configurable PORT/DB_PATH, existing application composition, and SIGINT/SIGTERM shutdown that closes the listener before SQLite. Existing CLI remains available.
+- test/graphql.test.js and test/graphql-http.test.js: actual schema and loopback HTTP tests over the real application and SQLite, plus full adapter-to-GraphQL fixture integration and database reopen verification. test/helpers/graphql-query.js holds a reusable query fixture.
+- Updated README with start/curl instructions, public response/error semantics, dependency/setup changes, and phase limits.
+
+### TDD and verification
+
+1. Added 14 new tests with API/server stubs. First npm test: 82 total, 68 existing passed, 14 new failed.
+2. Implemented the schema/resolver/HTTP entry point. npm test: all 82 passed. npm run check: passed.
+3. Tests cover success ordering and seven dates, freshness serialization, input validation before I/O, domain field issues, not-found/ambiguity without weather calls, unknown/impossible applicability, marine partial results, sanitized operational/unexpected errors, syntax/schema failures, named operations/selection sets, malformed envelopes/JSON, transport boundaries, and persistent reuse after reopening.
+
+### Live server check
+
+Executed a separate smoke check on 2026-12-14: started scripts/server.js with PORT=0 and a temporary SQLite file, sent a real Mumbai GraphQL request, shut down via SIGTERM, and started a second process against the same file. Both requests succeeded with status OK and seven dates (2026-12-14 through 2026-12-20). Source timestamps were identical after restart, confirming persisted reuse; both shutdowns were clean. Default activity applicability remained unknown. The temporary database and child processes were removed. Automated tests do not use live forecasts.
+
+Final reproducibility check: npm ci --ignore-scripts --offline using the locked package cache succeeded; all 82 tests and syntax checks passed afterward. git diff --check passed.
+
+### Limits and review boundary
+
+The default service still has no geographic applicability evidence, so actual live activity scores remain null with UNKNOWN_APPLICABILITY. Fixtures explicitly establish applicability to test scored outputs. Phase 5 does not reinterpret the agreed applicability policy.
+
+No frontend/GraphiQL, mutations/subscriptions, authentication, distributed coordination, production query-cost controls, or deployment. HTTP transport intentionally supports JSON POST only. Scoring, adapters, SQLite repository, freshness rules, and no-expired-fallback behavior are unchanged. Phase 6 has not started.
+
+Prepared a dedicated Phase 5 commit after the passing checks, as requested. No push or publication. The previous baseline commit b9c3422 is unchanged.
