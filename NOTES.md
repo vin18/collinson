@@ -1,6 +1,6 @@
 # Working notes
 
-Current status: Phase 6 error handling and edge-case verification implemented; all 99 tests pass. Failure-path fixes, operational logs, and lifecycle evidence are recorded in Session 9 and README. Earlier session entries describe the state at that time and may contain superseded proposals.
+Current status: Phase 7 verification and handoff documentation completed; clean installation, all 99 tests, syntax checks, and live startup/cache-restart verification passed. See Session 10 for evidence and remaining submission limitations. Earlier session entries describe the state at that time and may contain superseded proposals.
 
 ## Session 1 — 2026-12-10: specification review only
 
@@ -148,7 +148,7 @@ Edge cases to retain: ambiguous city within a country, unknown city/country pair
 
 This is the current implementation plan, replacing the earlier coarse phase outline. Phases are reviewable increments, not calendar days. The seven-day requirement describes the forecast horizon.
 
-Status: Phases 0–5 completed for the reviewed scope. Phase 6 is implemented and ready for review (Session 9). Phase 7 has not started.
+Status: Phases 0–7 completed for the reviewed scope. Phase 7 evidence and remaining assignment-fit limitations are recorded in Session 10. Publication is pending a separate user instruction.
 
 ### Working agreement for every phase
 
@@ -531,3 +531,33 @@ Initial review identified two application gaps: asynchronous applicability work 
 All Phase 6 checks are deterministic and use fake providers/temporary storage; no repeat live weather call was needed. Default real-world applicability remains unknown unless explicit evidence is injected. Forced shutdown bounds HTTP connections; it does not add a new cancellation protocol to the service, and pending provider calls retain their existing timeout bounds. There are still no distributed locks, production query-cost/rate-limit system, or authentication layer in this local take-home.
 
 Phase 6 is ready for review and a dedicated commit. Do not start Phase 7 or push/publish automatically.
+
+
+## Session 10 — Phase 7 final verification and handoff (2026-12-14)
+
+### Request and scope
+
+User prompt: “Looks good, let's proceed with Phase 7 - final verification and handoff according to the assignmnt doc. Verify a clean install, finalize README.md and NOTES.md, run all tests, commit the changes, and summarize for review.” The user subsequently asked to continue after an automatic approval-review usage limit prevented execution.
+
+This phase changes documentation only. No scoring, applicability, TTL, database, or GraphQL behavior was changed. README now provides portable setup commands, a weather-and-activities query, approved thresholds, cache/error behavior, source attribution, and explicit limitations. Historical sessions remain intact as the actual incremental working record.
+
+### Verification evidence
+
+- Cloned tracked commit `4b4eef5` into `/tmp/collinson-phase7-clean` using `git clone --no-hardlinks`; no working-directory dependencies, ignored database, or local configuration were copied.
+- The first install invocation accidentally ran from `/tmp` instead of the clone and failed because no lockfile existed there. Corrected the working directory; no repository fix was needed. Automatic approval review then hit a usage limit before execution; the user requested continuation and the approval retry succeeded.
+- In the clean clone: Node `v25.8.2`, npm `11.11.1`; `npm ci --cache /tmp/collinson-phase7-npm-cache` installed the single dependency using a fresh cache and reported zero vulnerabilities.
+- `npm test`: 99 passed, 0 failed, 0 cancelled, 0 skipped. `npm run check`: passed. There is no compilation or TypeScript check configured.
+- Live smoke: started `scripts/server.js` on an ephemeral loopback port with the default new `data/rankings.sqlite`; queried Mumbai through GraphQL; received `OK`, seven dates December 14–20, and four activity entries per date. Weather fetched at `2026-12-14T09:25:59.384Z`; marine at `2026-12-14T09:26:01.124Z`, each with exactly one-hour expiry. Repeating the query and restarting against the same SQLite file preserved both source objects. Both server processes shut down via SIGTERM with exit code 0.
+- Reviewed tracked files and ignore rules: only source, tests, lockfile, runtime pin, and project documentation are tracked; runtime databases, dependencies, environment files, and logs are excluded.
+
+### Assignment fit and remaining decisions
+
+Node.js, GraphQL, Open-Meteo retrieval, durable storage/cache, seven destination-local dates, four activity entries, and deterministic threshold scoring with explicit applicability evidence are implemented and verified. No frontend is included, as requested.
+
+The default live server still returns `UNKNOWN_APPLICABILITY`/null scores for all activities because no geographic evidence source is installed. Thus it does not yet provide usable live ranked recommendations without injected evidence. This is the agreed conservative policy, not a claim of full assignment functional completion. Before submission, review whether to add a minimal evidence source or explicitly revise the applicability assumption. No availability evidence was invented during handoff.
+
+Public GitHub publication and notification of the exercise author remain pending separate authorization. PostgreSQL support is an extension boundary, not an implemented adapter. Distributed caching, authentication, deployment, and inactive-record pruning remain outside this take-home scope.
+
+### Suggested next session prompt
+
+“Review the Phase 7 handoff and the remaining applicability gap. Agree a minimal evidence policy before changing code; then add focused tests first, implement only that policy, verify, and commit. Keep the one-hour TTL and no-expired-data fallback unchanged.”
