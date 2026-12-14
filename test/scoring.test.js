@@ -43,15 +43,27 @@ test('indoor is Okay for Good/Okay outdoor weather and Good for Poor weather', (
   }
 });
 
-test('unknown and impossible applicability take precedence over weather availability', () => {
-  for (const [applicability, status] of [[undefined,'UNKNOWN_APPLICABILITY'],['UNKNOWN','UNKNOWN_APPLICABILITY'],['NOT_APPLICABLE','NOT_APPLICABLE']]) {
-    const result = scoreActivity('SKIING', {}, applicability);
-    assert.equal(result.status, status);
-    assert.equal(result.score, null);
-    assert.equal(result.rating, null);
-    assert.ok(result.reasons.length > 0);
+test('unknown evidence permits weather scoring without claiming availability', () => {
+  for (const evidence of [undefined, 'UNKNOWN', 'unrecognized']) {
+    const result = scoreActivity('SKIING', skiing, evidence);
+    assert.equal(result.applicability, 'UNKNOWN');
+    assert.equal(result.status, 'SCORED');
+    assert.equal(result.score, 3);
+    const missing = scoreActivity('SKIING', {}, evidence);
+    assert.equal(missing.status, 'DATA_UNAVAILABLE');
+    assert.equal(missing.applicability, 'UNKNOWN');
+    assert.equal(missing.score, null);
   }
-  assert.equal(scoreActivity('SKIING', skiing).status, 'UNKNOWN_APPLICABILITY');
+});
+
+test('known impossible activities remain unscored regardless of weather', () => {
+  for (const metrics of [skiing, {}]) {
+    const result = scoreActivity('SKIING', metrics, 'NOT_APPLICABLE');
+    assert.equal(result.status, 'NOT_APPLICABLE');
+    assert.equal(result.applicability, 'NOT_APPLICABLE');
+    assert.equal(result.score, null);
+  }
+  assert.equal(scored('SKIING', skiing).applicability, 'APPLICABLE');
 });
 
 test('required missing or invalid data is unscored, even with another poor factor', () => {

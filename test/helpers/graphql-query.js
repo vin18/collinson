@@ -12,7 +12,7 @@ export const rankingQuery = `query Rankings($input: LocationInput!) {
       days {
         date
         metrics { meanTemperatureC totalPrecipitationMm maxWindKmh minSnowDepthM maxWaveHeightM }
-        activities { activity status score rating reasons { code metric value score rating outdoorWeatherRating } }
+        activities { activity applicability status score rating reasons { code metric value score rating outdoorWeatherRating } }
       }
     }
   }

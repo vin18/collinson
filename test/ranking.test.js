@@ -19,7 +19,7 @@ test('returns seven chronological days with all four activities and stable score
   assert.equal(result.days[0].metrics.meanTemperatureC, 20); // Whole day still scored at 23:00.
   assert.equal(result.window.start, '09:00');
   assert.equal(result.window.end, '18:00');
-  assert.equal(result.scoringVersion, 'simple-v1');
+  assert.equal(result.scoringVersion, 'simple-v2');
 });
 
 test('keeps absent forecast dates unscored without extending the last available forecast', () => {
@@ -29,7 +29,7 @@ test('keeps absent forecast dates unscored without extending the last available 
 
 test('default applicability is unknown, not guessed from favorable weather', () => {
   const result = buildRankings({ ...options, applicability: {} });
-  assert.ok(result.days[0].activities.every(a => a.status === 'UNKNOWN_APPLICABILITY' && a.score === null));
+  assert.ok(result.days[0].activities.every(a => a.applicability === 'UNKNOWN' && a.status === 'SCORED' && a.score !== null));
 });
 
 test('applicability is per activity; indoor weather calculation does not depend on outdoor applicability', () => {
@@ -37,7 +37,7 @@ test('applicability is per activity; indoor weather calculation does not depend 
     hourly: hourly.map(row => ({ ...row, precipitationMm: 1 })) });
   assert.deepEqual(result.days[0].activities.map(a => [a.activity,a.status,a.score]), [
     ['INDOOR_SIGHTSEEING','SCORED',3],['SURFING','SCORED',3],
-    ['OUTDOOR_SIGHTSEEING','NOT_APPLICABLE',null],['SKIING','UNKNOWN_APPLICABILITY',null],
+    ['SKIING','SCORED',1],['OUTDOOR_SIGHTSEEING','NOT_APPLICABLE',null],
   ]);
 });
 

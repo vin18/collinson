@@ -1,4 +1,4 @@
-// Reviewed simple-v1 thresholds. No weights: the poorest factor determines the rating.
+// Reviewed simple-v2 thresholds. No weights: the poorest factor determines the rating.
 const RATINGS = { 1: 'POOR', 2: 'OKAY', 3: 'GOOD' };
 const outdoorWind = value => value < 20 ? 3 : value < 40 ? 2 : 1;
 const outdoorRules = [
@@ -32,9 +32,9 @@ export const ACTIVITIES = Object.freeze(Object.keys(rules).sort());
  */
 export function scoreActivity(activity, metrics, applicability = 'UNKNOWN') {
   if (!Object.hasOwn(rules, activity)) throw new RangeError(`Unknown activity: ${activity}`);
-  if (applicability !== 'APPLICABLE') {
-    const status = applicability === 'NOT_APPLICABLE' ? 'NOT_APPLICABLE' : 'UNKNOWN_APPLICABILITY';
-    return unscored(activity, status, [{ code: status }]);
+  if (!['APPLICABLE', 'NOT_APPLICABLE'].includes(applicability)) applicability = 'UNKNOWN';
+  if (applicability === 'NOT_APPLICABLE') {
+    return unscored(activity, applicability, 'NOT_APPLICABLE', [{ code: 'NOT_APPLICABLE' }]);
   }
 
   const missing = rules[activity].filter(([metric]) => {
@@ -42,7 +42,7 @@ export function scoreActivity(activity, metrics, applicability = 'UNKNOWN') {
     return !Number.isFinite(value) || (metric !== 'meanTemperatureC' && value < 0);
   });
   if (missing.length) {
-    return unscored(activity, 'DATA_UNAVAILABLE', missing.map(([metric]) => ({ code: 'MISSING_OR_INVALID_METRIC', metric })));
+    return unscored(activity, applicability, 'DATA_UNAVAILABLE', missing.map(([metric]) => ({ code: 'MISSING_OR_INVALID_METRIC', metric })));
   }
 
   const reasons = rules[activity].map(([metric, evaluate]) => {
@@ -55,9 +55,9 @@ export function scoreActivity(activity, metrics, applicability = 'UNKNOWN') {
   if (activity === 'INDOOR_SIGHTSEEING') {
     reasons.push({ code: 'INDOOR_ALTERNATIVE', outdoorWeatherRating: RATINGS[outdoorOrActivityScore] });
   }
-  return { activity, status: 'SCORED', score, rating: RATINGS[score], reasons };
+  return { activity, applicability, status: 'SCORED', score, rating: RATINGS[score], reasons };
 }
 
-function unscored(activity, status, reasons) {
-  return { activity, status, score: null, rating: null, reasons };
+function unscored(activity, applicability, status, reasons) {
+  return { activity, applicability, status, score: null, rating: null, reasons };
 }

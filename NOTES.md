@@ -1,6 +1,6 @@
 # Working notes
 
-Current status: Phase 7 verification and handoff documentation completed; clean installation, all 99 tests, syntax checks, and live startup/cache-restart verification passed. See Session 10 for evidence and remaining submission limitations. Earlier session entries describe the state at that time and may contain superseded proposals.
+Current status: submission preparation updated the scoring contract to simple-v2: unknown applicability no longer blocks weather ratings. All 100 tests pass. Session 11 records the user-approved change; earlier sessions retain the historical decisions and limitations at that time.
 
 ## Session 1 — 2026-12-10: specification review only
 
@@ -561,3 +561,18 @@ Public GitHub publication and notification of the exercise author remain pending
 ### Suggested next session prompt
 
 “Review the Phase 7 handoff and the remaining applicability gap. Agree a minimal evidence policy before changing code; then add focused tests first, implement only that policy, verify, and commit. Keep the one-hour TTL and no-expired-data fallback unchanged.”
+
+
+## Session 11 — Submission preparation (2026-12-14)
+
+User accepted the proposed separation of weather suitability from geographic applicability and asked to prepare the public GitHub submission, preserving the actual working record and a short README.
+
+The earlier design made unknown applicability suppress all live scores. We identified that as a gap against the assignment. The approved revision keeps an independent `applicability` field: unknown evidence permits weather scoring, known impossibility suppresses the recommendation, and missing weather remains unavailable. We did not invent a venue dataset. Existing thresholds, seven-day windows, SQLite persistence, one-hour TTL, and no-expired-fallback policy are unchanged. The scoring contract is now `simple-v2`; GraphQL exposes the new enum/field and no longer uses UNKNOWN_APPLICABILITY as a scoring status.
+
+Tests were updated first for default/unknown evidence, explicit applicability, known impossibility, missing measurements, ranking order, and GraphQL serialization. The initial red suite showed expected failures, including schema validation failures before the new field existed; some HTTP test resources remained open on those early failures, so that run was interrupted. After implementation, the full suite completed: 100 passed, zero failed/cancelled/skipped. Syntax checks passed. No red-run total is claimed.
+
+README now explains weather suitability versus availability prominently, while earlier notes are retained rather than rewritten into a retrospective. A geographic dataset was deliberately deferred: the exercise can provide weather suitability without claiming venue access. Public publishing is part of this submission request; notification to the assignment author has not been sent because no explicit sending instruction or recipient was provided.
+
+Live verification after the revision: Mumbai returned OK and seven dates. The first date produced surfing Good (3), indoor/outdoor sightseeing Okay (2), and skiing Poor (1), all with applicability UNKNOWN. These are weather assessments, not claims about venue access.
+
+Publication attempt: automatic approval review blocked creating the public repository and pushing history because the exact destination and payload require explicit user confirmation. No repository was created or pushed by that attempt. Proposed destination: vin18/collinson-activity-ranking, including tracked source, documentation, and commit history.

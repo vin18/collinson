@@ -2,7 +2,7 @@
 
 Node.js + GraphQL backend for skiing, surfing, outdoor sightseeing, and indoor sightseeing, using Open-Meteo and a persistent SQLite forecast cache. Returns seven destination-local dates, including today, with four activity entries per date. No frontend or build step.
 
-**Review limitation:** the default server has no geographic applicability dataset. Live requests return weather metrics but all activities have `UNKNOWN_APPLICABILITY` and null scores. The scoring engine produces ratings when explicit evidence is injected through `applicabilityFor(location)`. This preserves the agreed “unknown without evidence” policy, but live ranked recommendations remain incomplete against the assignment until an evidence source or revised product assumption is agreed. `OK` means weather processing succeeded, not confirmed activity availability.
+Ratings describe **weather suitability**, not verified venue availability. Each activity includes a separate `applicability` field. The default is `UNKNOWN` because no geographic evidence dataset is installed; this does not prevent weather scoring. Explicit `NOT_APPLICABLE` evidence suppresses the recommendation. Missing required weather produces `DATA_UNAVAILABLE` and a null score.
 
 ## Run locally
 
@@ -21,7 +21,7 @@ The server listens at `http://127.0.0.1:4000/graphql`. SQLite initializes automa
 ```sh
 curl -sS http://127.0.0.1:4000/graphql \
   -H 'Content-Type: application/json' \
-  --data-binary '{"query":"query Rankings($input: LocationInput!) { activityRankings(input: $input) { status candidates { id name countryCode region } location { name timeZone } sources { weather { status fetchedAt expiresAt } marine { status code } } ranking { evaluatedAt days { date metrics { meanTemperatureC totalPrecipitationMm maxWindKmh minSnowDepthM maxWaveHeightM } activities { activity status score rating } } } } }","variables":{"input":{"city":"Mumbai","countryCode":"IN"}}}'
+  --data-binary '{"query":"query Rankings($input: LocationInput!) { activityRankings(input: $input) { status candidates { id name countryCode region } location { name timeZone } sources { weather { status fetchedAt expiresAt } marine { status code } } ranking { evaluatedAt days { date metrics { meanTemperatureC totalPrecipitationMm maxWindKmh minSnowDepthM maxWaveHeightM } activities { activity applicability status score rating } } } } }","variables":{"input":{"city":"Mumbai","countryCode":"IN"}}}'
 ```
 
 CLI alternative: `npm run rank -- --city Mumbai --countryCode IN` (optional `--db /absolute/path/forecast.sqlite`). Stop the server with Ctrl-C/SIGTERM; it drains requests and closes SQLite, with a 15-second connection shutdown deadline.
@@ -47,7 +47,7 @@ CLI alternative: `npm run rank -- --city Mumbai --countryCode IN` (optional `--d
 
 Indoor sightseeing is **Good when outdoor weather is Poor**, and **Okay otherwise**. It uses the outdoor weather calculation independently of outdoor applicability. Missing required outdoor weather also prevents an indoor score.
 
-Applicability precedes weather scoring: known impossible activities return `NOT_APPLICABLE`; insufficient evidence returns `UNKNOWN_APPLICABILITY`; applicable activities with missing required weather return `DATA_UNAVAILABLE`; otherwise `SCORED`. The first three have null score/rating. Marine-grid coverage does not prove beach access, and snow does not prove a ski venue exists.
+Applicability is independent of the weather rating: `APPLICABLE`, `NOT_APPLICABLE`, or `UNKNOWN`. The service accepts an injected `applicabilityFor(location)` provider for future evidence sources. Marine-grid coverage does not prove beach access, and snow does not prove a ski venue exists. These are weather-based suggestions, not confirmed bookings or venue recommendations. Scoring contract version: `simple-v2` (thresholds unchanged).
 
 ## Data flow and cache
 
@@ -77,13 +77,13 @@ The [GraphQL schema](src/graphql/schema.graphql) defines the complete response. 
 - Only JSON `POST /graphql` queries are supported. Other paths/methods/media types return 404/405/415; bodies above 64 KiB return 413; stalled bodies exceed ten seconds and return 408. Parsing is limited to 10,000 tokens. No mutations, subscriptions, batching, GraphiQL, authentication, or production query-cost controls.
 - JSON request logs contain status, duration, and error codes, not query text or variables. HTTP responses use `Cache-Control: no-store`; the SQLite forecast cache still applies.
 
-## Verification and handoff
+## Verification and working record
 
-Phase 7 verification on **2026-12-14** used a separate fresh Git clone and an empty npm cache: `npm ci` succeeded, **99 tests passed**, and `npm run check` passed. Tests cover thresholds, missing data, timezones/DST, TTL boundaries, persistence/restart, concurrent requests, upstream/storage failures, GraphQL transport, and process lifecycle.
+A clean Git clone installed successfully with `npm ci`; syntax checks and all 99 tests passed before the final applicability change. After that change, **100 tests pass**, including GraphQL coverage for weather scores alongside unknown applicability and null scores for known-impossible activities.
 
-A separate live check started the clean checkout with a new database, queried Mumbai, repeated the query, and restarted the server. It returned seven dates (December 14–20), fresh weather/marine sources, and unchanged source timestamps on repeat/restart. All applicability statuses remained unknown, as disclosed above. Live availability is not required by the deterministic tests.
+Live checks verified seven dates for Mumbai and persistent weather/marine cache reuse across repeated requests and server restart. Automated tests cover thresholds, missing data, timezones/DST, TTL boundaries, concurrency, storage/upstream failures, GraphQL transport, and process lifecycle; they do not require external APIs.
 
-[NOTES.md](NOTES.md) retains the PM questions, approved decisions, phase plan, test-first history, and session prompts. Runtime databases, dependencies, local environment files, and logs are ignored by Git. No deployment is included. Public GitHub publication and notifying the assignment author remain separate user-directed submission steps.
+[NOTES.md](NOTES.md) preserves the original PM questions, evolving assumptions, test-first evidence, and user prompts. Earlier entries intentionally describe decisions that were later revised. Git commits preserve the implementation phases. We omitted a geographic venue dataset, frontend, deployment, PostgreSQL adapter, distributed caching, and production authentication to keep the submission focused. Dependencies, runtime databases, local environment files, and logs are ignored by Git.
 
 ## Data attribution
 

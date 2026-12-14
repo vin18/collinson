@@ -128,5 +128,5 @@ test('the service works with an async in-memory repository, proving no SQLite de
   const service=createRankingService({repository,client:fakeClient(),now:()=>new Date('2026-12-13T05:00:00Z')});
   const result=await service.rank(input);
   assert.equal(result.status,'OK');
-  assert.ok(result.ranking.days[0].activities.every(a=>a.status==='UNKNOWN_APPLICABILITY'));
+  assert.ok(result.ranking.days[0].activities.every(a=>a.applicability==='UNKNOWN'));
 });

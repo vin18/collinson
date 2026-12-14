@@ -50,7 +50,7 @@ test('GraphQL flags incomplete weather as PARTIAL even if all applicability is u
   const api = createGraphQLApi({ service: createRankingService({ repository, client, now }) });
   const result = (await api.execute(query)).body.data.activityRankings;
   assert.equal(result.status, 'PARTIAL');
-  assert.ok(result.ranking.days[0].activities.every(a => a.status === 'UNKNOWN_APPLICABILITY'));
+  assert.ok(result.ranking.days[0].activities.every(a => a.applicability === 'UNKNOWN'));
 });
 
 test('concurrent GraphQL failures coalesce, reject expired data, and recover after backoff', async t => {

@@ -11,7 +11,8 @@ type Query {
 
 enum ResultStatus { OK PARTIAL NOT_FOUND AMBIGUOUS }
 enum Activity { SKIING SURFING OUTDOOR_SIGHTSEEING INDOOR_SIGHTSEEING }
-enum ActivityStatus { SCORED NOT_APPLICABLE UNKNOWN_APPLICABILITY DATA_UNAVAILABLE }
+enum ActivityStatus { SCORED NOT_APPLICABLE DATA_UNAVAILABLE }
+enum Applicability { APPLICABLE NOT_APPLICABLE UNKNOWN }
 enum Rating { GOOD OKAY POOR }
 enum SourceStatus { FRESH UNAVAILABLE }
 
@@ -69,8 +70,10 @@ type DailyMetrics {
 }
 type ActivityRanking {
   activity: Activity!
+  """Location evidence, independent of weather suitability; unknown does not block scoring."""
+  applicability: Applicability!
   status: ActivityStatus!
-  """Good=3, Okay=2, Poor=1; null when not assessed."""
+  """Weather suitability: Good=3, Okay=2, Poor=1; not a claim of venue availability. Null when not assessed."""
   score: Int
   rating: Rating
   reasons: [RankingReason!]!

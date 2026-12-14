@@ -71,13 +71,14 @@ test('not-found and ambiguous locations return explicit data outcomes without fo
   }
 });
 
-test('unknown/impossible applicability remains explicit with nullable scores', async t => {
+test('unknown evidence exposes weather ratings while impossible activities stay unscored', async t => {
   const { api } = setup(t, { SKIING: 'NOT_APPLICABLE' });
   const { body } = await api.execute(request); assert.equal(body.errors, undefined);
   const activities = body.data.activityRankings.ranking.days[0].activities;
-  assert.ok(activities.every(a => a.score === null && a.rating === null));
+  assert.ok(activities.filter(a => a.activity !== 'SKIING').every(a => a.score !== null && a.applicability === 'UNKNOWN'));
+  assert.equal(activities.find(a => a.activity === 'SKIING').score, null);
   assert.equal(activities.find(a => a.activity === 'SKIING').status, 'NOT_APPLICABLE');
-  assert.equal(activities.find(a => a.activity === 'SURFING').status, 'UNKNOWN_APPLICABILITY');
+  assert.equal(activities.find(a => a.activity === 'SURFING').status, 'SCORED');
 });
 
 test('partial marine outage preserves land rankings and nullable source metadata', async t => {

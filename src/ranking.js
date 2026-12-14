@@ -12,7 +12,7 @@ export function buildRankings({ timeZone, hourly, applicability = {}, now = () =
   return {
     timeZone,
     evaluatedAt: evaluatedAt.toISOString(),
-    scoringVersion: 'simple-v1',
+    scoringVersion: 'simple-v2',
     window: { start: '09:00', end: '18:00' },
     days: dates.map(date => {
       const metrics = aggregateWindow(hourly, date, timeZone);
