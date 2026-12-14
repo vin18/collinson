@@ -1,3 +1,5 @@
+import type { TestContext } from 'node:test';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -7,20 +9,20 @@ import { SqliteRepository } from '../src/repositories/sqlite.js';
 import { fakeClient, input, applicable } from './helpers/fixtures.js';
 import { rankingQuery } from './helpers/graphql-query.js';
 
-async function setup(t, options = {}) {
+async function setup(t: TestContext, options = {}) {
   const repository = new SqliteRepository(':memory:'); const client = fakeClient();
   const service = createRankingService({repository,client,now:()=>new Date('2026-12-13T05:00:00Z'),applicabilityFor:()=>applicable});
   const server = createGraphQLServer({service,...options});
   server.listen(0,'127.0.0.1'); await once(server,'listening');
-  t.after(async()=>{await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await repository.close();});
-  return {url:`http://127.0.0.1:${server.address().port}/graphql`,client};
+  t.after(async()=>{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await repository.close();});
+  return {url:`http://127.0.0.1:${(server.address() as AddressInfo).port}/graphql`,client};
 }
 const body = JSON.stringify({query:rankingQuery,variables:{input}});
 
 test('HTTP POST executes real GraphQL over the application and SQLite',async t=>{
   const {url,client}=await setup(t);
   const result=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body});
-  assert.equal(result.status,200);assert.match(result.headers.get('content-type'),/application\/json/);
+  assert.equal(result.status,200);assert.match(result.headers.get('content-type')!,/application\/json/);
   assert.equal(result.headers.get('cache-control'),'no-store');
   const payload=await result.json();assert.equal(payload.errors,undefined);
   assert.equal(payload.data.activityRankings.ranking.days.length,7);

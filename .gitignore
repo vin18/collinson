@@ -15,3 +15,6 @@ coverage/
 # Runtime logs and macOS metadata
 *.log
 .DS_Store
+
+# Compiled TypeScript output
+/dist/

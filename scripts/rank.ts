@@ -16,6 +16,6 @@ try {
   const result = await service.rank({ city: values.city, countryCode: values.countryCode });
   console.log(JSON.stringify(result, null, 2));
 } catch (error) {
-  console.error(JSON.stringify({ error: { code: error.code ?? 'INTERNAL_ERROR', message: error.message } }));
+  console.error(JSON.stringify({ error: { code: error instanceof Error && 'code' in error ? error.code : 'INTERNAL_ERROR', message: error instanceof Error ? error.message : 'Unknown error' } }));
   process.exitCode = 1;
 } finally { await repository?.close(); }

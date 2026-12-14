@@ -1,6 +1,7 @@
+import type { HourlyRow, DailyMetrics } from './types.js';
 const HOUR = 60 * 60 * 1000;
 
-function formatter(timeZone) {
+function formatter(timeZone: string) {
   if (typeof timeZone !== 'string' || !timeZone.trim()) throw new RangeError('Destination timezone is required.');
   return new Intl.DateTimeFormat('en-CA', {
     timeZone, calendar: 'iso8601', numberingSystem: 'latn',
@@ -9,13 +10,13 @@ function formatter(timeZone) {
   });
 }
 
-function localParts(format, instant) {
+function localParts(format: Intl.DateTimeFormat, instant: Date | number) {
   const parts = Object.fromEntries(format.formatToParts(instant).map(part => [part.type, part.value]));
   return { date: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour), minute: Number(parts.minute), second: Number(parts.second) };
 }
 
 /** Return seven local calendar dates, not seven successive 24-hour instants. */
-export function getDateWindow(now, timeZone) {
+export function getDateWindow(now: Date, timeZone: string) {
   const { date } = localParts(formatter(timeZone), now);
   const calendarDate = new Date(`${date}T12:00:00Z`);
   return Array.from({ length: 7 }, (_, index) => {
@@ -34,9 +35,9 @@ export function getDateWindow(now, timeZone) {
  * Unusual offset changes inside the window produce unavailable metrics if the
  * nine civil-hour intervals are not unique, aligned, and contiguous in real time.
  */
-export function aggregateWindow(hourly, date, timeZone) {
+export function aggregateWindow(hourly: readonly HourlyRow[], date: string, timeZone: string): DailyMetrics {
   const format = formatter(timeZone);
-  const hours = Array.from({ length: 9 }, () => []);
+  const hours: HourlyRow[][] = Array.from({ length: 9 }, () => []);
   let misaligned = false;
   for (const row of hourly) {
     if (!Number.isFinite(row.startTime) || !Number.isFinite(new Date(row.startTime).getTime())) {
@@ -51,10 +52,10 @@ export function aggregateWindow(hourly, date, timeZone) {
   const complete = !misaligned && hours.every(matches => matches.length === 1)
     && rows.every((row, index) => index === 0 || row.startTime - rows[index - 1].startTime === HOUR);
 
-  const aggregate = (field, reduce, allowNegative = false) => {
+  const aggregate = (field: keyof HourlyRow, reduce: (values: number[]) => number, allowNegative = false) => {
     if (!complete) return null;
     const values = rows.map(row => row[field]);
-    if (values.some(value => !Number.isFinite(value) || (!allowNegative && value < 0))) return null;
+    if (!values.every((value): value is number => typeof value === 'number' && Number.isFinite(value) && (allowNegative || value >= 0))) return null;
     return reduce(values);
   };
   return {

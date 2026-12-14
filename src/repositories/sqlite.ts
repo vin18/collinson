@@ -1,14 +1,16 @@
+import type { RankingRepository } from './contract.js';
+import type { SearchSnapshot, ForecastSnapshot, Source, Location, HourlyRow } from '../types.js';
 import { DatabaseSync } from 'node:sqlite';
 import { ServiceError } from '../errors.js';
 
 /** SQLite-specific SQL stays in this adapter. Implements repositories/contract.js. */
-export class SqliteRepository {
-  #db;
-  constructor(path) {
+export class SqliteRepository implements RankingRepository {
+  #db!: DatabaseSync;
+  constructor(path: string) {
     try {
       this.#db = new DatabaseSync(path, { timeout: 1000 });
-      const version = this.#db.prepare('PRAGMA user_version').get().user_version;
-      if (version > 1) throw new Error('Unsupported database schema version.');
+      const version = this.#db.prepare('PRAGMA user_version').get()!.user_version;
+      if (Number(version) > 1) throw new Error('Unsupported database schema version.');
       this.#db.exec(`
         PRAGMA journal_mode = WAL;
         BEGIN;
@@ -29,19 +31,19 @@ export class SqliteRepository {
       throw this.#error(cause);
     }
   }
-  #error(cause) { return new ServiceError('STORAGE_ERROR', 'Persistent storage is unavailable.', { cause }); }
+  #error(cause: unknown) { return new ServiceError('STORAGE_ERROR', 'Persistent storage is unavailable.', { cause }); }
 
-  async getSearch(key) {
+  async getSearch(key: string): Promise<SearchSnapshot | null> {
     try {
       const row = this.#db.prepare('SELECT * FROM location_searches WHERE search_key = ?').get(key);
       if (!row) return null;
       const query = this.#db.prepare('SELECT payload FROM locations WHERE id = ?');
-      const candidates = JSON.parse(row.candidate_ids).map(id => JSON.parse(query.get(id).payload));
-      return { key, candidates, fetchedAt: row.fetched_at, expiresAt: row.expires_at };
+      const candidates = (JSON.parse(String(row.candidate_ids)) as number[]).map(id => JSON.parse(String(query.get(id)!.payload)) as Location);
+      return { key, candidates, fetchedAt: Number(row.fetched_at), expiresAt: Number(row.expires_at) };
     } catch (cause) { throw this.#error(cause); }
   }
 
-  async putSearch(search) {
+  async putSearch(search: SearchSnapshot) {
     let began = false;
     try {
       this.#db.exec('BEGIN IMMEDIATE'); began = true;
@@ -60,24 +62,24 @@ export class SqliteRepository {
     }
   }
 
-  async getForecast(locationId, source) {
+  async getForecast(locationId: number, source: Source): Promise<ForecastSnapshot | null> {
     try {
       const row = this.#db.prepare('SELECT payload FROM forecast_snapshots WHERE location_id = ? AND source = ?').get(locationId, source);
       if (!row) return null;
-      const snapshot = JSON.parse(row.payload);
+      const snapshot = JSON.parse(String(row.payload)) as ForecastSnapshot;
       const fields = source === 'weather' ? ['temperatureC', 'precipitationMm', 'windKmh', 'snowDepthM'] : ['waveHeightM'];
       if (!snapshot || snapshot.locationId !== locationId || snapshot.source !== source
         || typeof snapshot.configKey !== 'string' || !Number.isFinite(snapshot.fetchedAt) || !Number.isFinite(snapshot.expiresAt)
         || !Array.isArray(snapshot.requestedDates) || !snapshot.requestedDates.every(date => typeof date === 'string')
         || !Array.isArray(snapshot.hourly) || !snapshot.hourly.every(hour => hour && Number.isFinite(hour.startTime)
-          && fields.every(field => hour[field] === null || Number.isFinite(hour[field])))) {
+          && fields.every(field => hour[field as keyof HourlyRow] === null || Number.isFinite(hour[field as keyof HourlyRow])))) {
         throw new Error('Stored forecast does not match the repository contract.');
       }
       return snapshot;
     } catch (cause) { throw this.#error(cause); }
   }
 
-  async putForecast(snapshot) {
+  async putForecast(snapshot: ForecastSnapshot) {
     try {
       this.#db.prepare(`INSERT INTO forecast_snapshots VALUES (?, ?, ?, ?)
         ON CONFLICT(location_id, source) DO UPDATE SET payload=excluded.payload, fetched_at=excluded.fetched_at

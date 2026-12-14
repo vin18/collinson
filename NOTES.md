@@ -1,6 +1,6 @@
 # Working notes
 
-Current status: submission preparation updated the scoring contract to simple-v2: unknown applicability no longer blocks weather ratings. All 100 tests pass. Session 11 records the user-approved change; earlier sessions retain the historical decisions and limitations at that time.
+Current status: TypeScript migration completed after submission preparation; all 100 regression tests pass against compiled output. The simple-v2 scoring contract, API, cache policy, and SQLite schema are unchanged. Session 12 records the migration; earlier entries retain historical paths and commands.
 
 ## Session 1 — 2026-12-10: specification review only
 
@@ -576,3 +576,21 @@ README now explains weather suitability versus availability prominently, while e
 Live verification after the revision: Mumbai returned OK and seven dates. The first date produced surfing Good (3), indoor/outdoor sightseeing Okay (2), and skiing Poor (1), all with applicability UNKNOWN. These are weather assessments, not claims about venue access.
 
 Publication attempt: automatic approval review blocked creating the public repository and pushing history because the exact destination and payload require explicit user confirmation. No repository was created or pushed by that attempt. Proposed destination: vin18/collinson-activity-ranking, including tracked source, documentation, and commit history.
+
+
+## Session 12 — TypeScript migration (2026-12-14)
+
+User prompt: “Refactor this project from javascript to typescript.” The user later asked to continue after automatic approval review reached a usage limit; the retry succeeded.
+
+Migrated application modules, scripts, fixtures, and tests to TypeScript. Chose strict checking with NodeNext ESM resolution and compilation into ignored `dist/`; existing `.js` import specifiers resolve to `.ts` source and remain valid in emitted JavaScript. Added explicit domain types, provider/service interfaces, and an actual repository interface implemented by SQLite. External input and provider JSON remain runtime-validated; TypeScript does not replace those checks. No `any`, `ts-ignore`, or `ts-nocheck` escape hatches were added. Malformed-input tests retain deliberate casts so runtime rejection remains covered.
+
+The initial compiler run exposed missing annotations, nullable values, GraphQL's formatted versus internal error types, and invalid test doubles. Fixed those issues under strict checking rather than disabling compiler checks. Test helper assertions narrow valid GraphQL results, and test doubles implement the repository/provider contracts. Existing business thresholds, applicability behavior, GraphQL SDL, one-hour TTL, no-expired-data policy, and database schema were preserved.
+
+Build tooling uses pinned TypeScript 7.0.2 and Node type definitions 25.9.13; the runtime remains Node 25.8.2/npm 11.11.1. `npm run check` now runs `tsc --noEmit`; `npm run build` compiles and copies the SDL next to the emitted GraphQL module. `npm start`, `npm run rank`, and `npm test` build first and execute emitted JavaScript. The lifecycle tests launch the emitted server relative to their own compiled location. The old JavaScript syntax-check script is removed.
+
+Reference consulted: [TypeScript's Node compiler guidance](https://www.typescriptlang.org/docs/handbook/modules/guides/choosing-compiler-options.html). Full regression suite: 100 passed, zero failed/cancelled/skipped after compilation. Clean-install verification is recorded below. README stays brief; historical JavaScript commands in prior sessions describe the project at that time.
+
+
+Final verification used a fresh temporary project copy containing only source, tests, scripts, package/lock/config files, and documentation, with no node_modules, dist, or local database. `npm ci` with a new cache succeeded (zero reported vulnerabilities); `npm run check` and `npm test` passed: 100 passed, zero failed/cancelled/skipped. No compiler checks were disabled.
+
+From that clean install, `npm run rank -- --city Mumbai --countryCode IN --db ./data/smoke.sqlite` returned OK and seven dates. `npm start` compiled and served the GraphQL endpoint on an ephemeral port, returning HTTP 200 and the same persisted weather fetch timestamp. The first date's ratings were surfing Good (3), indoor/outdoor sightseeing Okay (2), skiing Poor (1), with applicability UNKNOWN. The smoke server was stopped after verification. Source maps and the SDL are present in the build; generated output remains ignored. README documents the build/type-check commands without expanding the submission scope. Migration is committed locally; no push was requested in this step.

@@ -1,3 +1,4 @@
+import type { HourlyRow, ApplicabilityMap, Ranking } from './types.js';
 import { getDateWindow, aggregateWindow } from './daily-window.js';
 import { ACTIVITIES, scoreActivity } from './scoring.js';
 
@@ -6,7 +7,7 @@ import { ACTIVITIES, scoreActivity } from './scoring.js';
  * once; no network, storage, geographic inference, or freshness policy lives here.
  * applicability is a map of activity IDs to APPLICABLE / NOT_APPLICABLE / UNKNOWN.
  */
-export function buildRankings({ timeZone, hourly, applicability = {}, now = () => new Date() }) {
+export function buildRankings({ timeZone, hourly, applicability = {}, now = () => new Date() }: { timeZone: string; hourly: readonly HourlyRow[]; applicability?: ApplicabilityMap; now?: () => Date }): Ranking {
   const evaluatedAt = now();
   const dates = getDateWindow(evaluatedAt, timeZone);
   return {

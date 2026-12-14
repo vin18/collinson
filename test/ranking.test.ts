@@ -1,8 +1,9 @@
+import type { ApplicabilityMap } from '../src/types.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildRankings } from '../src/ranking.js';
 
-const applicability = { SKIING: 'APPLICABLE', SURFING: 'APPLICABLE', OUTDOOR_SIGHTSEEING: 'APPLICABLE', INDOOR_SIGHTSEEING: 'APPLICABLE' };
+const applicability: ApplicabilityMap = { SKIING: 'APPLICABLE', SURFING: 'APPLICABLE', OUTDOOR_SIGHTSEEING: 'APPLICABLE', INDOOR_SIGHTSEEING: 'APPLICABLE' };
 const hourly = Array.from({ length: 9 }, (_, i) => ({ startTime: Date.parse('2026-12-13T09:00:00Z') + i * 3600000,
   temperatureC: 20, precipitationMm: 0, windKmh: 10, snowDepthM: 0.4, waveHeightM: 1 }));
 const options = { timeZone: 'UTC', hourly, applicability, now: () => new Date('2026-12-13T23:00:00Z') };
@@ -43,8 +44,8 @@ test('applicability is per activity; indoor weather calculation does not depend 
 
 test('missing marine data does not suppress other rankings', () => {
   const result = buildRankings({ ...options, hourly: hourly.map(row => ({ ...row, waveHeightM: null })) });
-  assert.equal(result.days[0].activities.at(-1).activity, 'SURFING');
-  assert.equal(result.days[0].activities.at(-1).status, 'DATA_UNAVAILABLE');
+  assert.equal(result.days[0].activities.at(-1)!.activity, 'SURFING');
+  assert.equal(result.days[0].activities.at(-1)!.status, 'DATA_UNAVAILABLE');
   assert.equal(result.days[0].activities[0].score, 3);
 });
 

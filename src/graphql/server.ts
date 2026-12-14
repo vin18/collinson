@@ -1,20 +1,27 @@
+import type { IncomingMessage, Server } from 'node:http';
+import type { RankingService } from '../types.js';
+import type { FormattedExecutionResult } from 'graphql';
 import { createServer } from 'node:http';
 import { createGraphQLApi } from './api.js';
 
+export interface RequestLog { event: string; statusCode: number; durationMs: number; errorCodes: unknown[] }
+
 class RequestError extends Error {
-  constructor(statusCode, code, message) { super(message); this.statusCode = statusCode; this.code = code; }
+  statusCode: number;
+  code: string;
+  constructor(statusCode: number, code: string, message: string) { super(message); this.statusCode = statusCode; this.code = code; }
 }
 
-function readBody(request, maxBodyBytes, timeoutMs) {
-  return new Promise((resolve, reject) => {
-    const chunks = []; let size = 0; let done = false;
-    const finish = (error, value) => {
+function readBody(request: IncomingMessage, maxBodyBytes: number, timeoutMs: number) {
+  return new Promise<string>((resolve, reject) => {
+    const chunks: Buffer[] = []; let size = 0; let done = false;
+    const finish = (error: Error | null, value = '') => {
       if (done) return;
       done = true; clearTimeout(timer);
       request.off('data', onData); request.off('end', onEnd); request.off('aborted', onAborted);
       if (error) reject(error); else resolve(value);
     };
-    const onData = chunk => {
+    const onData = (chunk: Buffer) => {
       size += chunk.length;
       if (size > maxBodyBytes) {
         chunks.length = 0;
@@ -31,18 +38,18 @@ function readBody(request, maxBodyBytes, timeoutMs) {
 }
 
 /** Local JSON POST endpoint. The caller owns service/repository lifecycle. */
-export function createGraphQLServer({ service, maxBodyBytes = 65536, bodyTimeoutMs = 10000, logger = () => {} }) {
+export function createGraphQLServer({ service, maxBodyBytes = 65536, bodyTimeoutMs = 10000, logger = () => {} }: { service: RankingService; maxBodyBytes?: number; bodyTimeoutMs?: number; logger?: (record: RequestLog) => void }) {
   const api = createGraphQLApi({ service });
   const server = createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (request, response) => {
     const started = Date.now();
-    const send = (statusCode, body) => {
+    const send = (statusCode: number, body: FormattedExecutionResult) => {
       if (response.destroyed || response.writableEnded) return;
       if (!server.listening) response.setHeader('Connection', 'close');
       response.writeHead(statusCode, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end(JSON.stringify(body));
       // Only operational metadata: no query, variables, user input, stack, or provider message.
       try { logger({ event: 'graphql_request', statusCode, durationMs: Date.now() - started,
-        errorCodes: (body.errors ?? []).map(error => error.extensions.code) }); } catch { /* Logging cannot change an API result. */ }
+        errorCodes: (body.errors ?? []).map(error => error.extensions?.code) }); } catch { /* Logging cannot change an API result. */ }
     };
     try {
       if (request.url?.split('?')[0] !== '/graphql') throw new RequestError(404, 'NOT_FOUND', 'Endpoint not found.');
@@ -71,9 +78,9 @@ export function createGraphQLServer({ service, maxBodyBytes = 65536, bodyTimeout
 }
 
 /** Stop accepting requests, drain normal work, and bound stuck client connections. */
-export function closeGraphQLServer(server, { timeoutMs = 15000 } = {}) {
+export function closeGraphQLServer(server: Server, { timeoutMs = 15000 } = {}) {
   if (!server.listening) return Promise.resolve({ forced: false });
-  return new Promise((resolve, reject) => {
+  return new Promise<{ forced: boolean }>((resolve, reject) => {
     let forced = false;
     const timer = setTimeout(() => { forced = true; server.closeAllConnections(); }, timeoutMs);
     server.close(error => {

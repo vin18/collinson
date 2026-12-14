@@ -1,3 +1,4 @@
+import type { HourlyRow } from '../src/types.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -9,7 +10,7 @@ import { createRankingService } from '../src/ranking-service.js';
 import { input, location, applicable, HOUR, geocodingPayload, forecastPayload, response, fakeClient } from './helpers/fixtures.js';
 
 function fixtureFetch() {
-  const state={calls:[],malformed:false};
+  const state: { calls: string[]; malformed: boolean; fetch: (address: URL) => Promise<Response> }={calls:[],malformed:false,fetch:async()=>{throw new Error('Not initialized');}};
   state.fetch=async address=>{
     const url=new URL(address); state.calls.push(url.hostname);
     if(url.hostname==='geocoding-api.open-meteo.com')return response(geocodingPayload());
@@ -45,7 +46,7 @@ test('malformed refresh preserves previous snapshots but never serves them after
   await service.rank(input);
   const before=await repository.getForecast(location.id,'weather');
   ms+=HOUR;network.malformed=true;
-  await assert.rejects(service.rank(input),e=>e.code==='UPSTREAM_UNAVAILABLE');
+  await assert.rejects(service.rank(input),e => e instanceof Error && 'code' in e && e.code==='UPSTREAM_UNAVAILABLE');
   assert.deepEqual(await repository.getForecast(location.id,'weather'),before);
 });
 
@@ -55,7 +56,7 @@ test('successful search expires after seven days and outages do not reuse expire
   const service=createRankingService({repository,client,now:()=>new Date(ms)});
   await service.rank(input);ms+=7*24*HOUR;
   client.geocode=async()=>{throw Object.assign(new Error('offline'),{code:'UPSTREAM_UNAVAILABLE'});};
-  await assert.rejects(service.rank(input),e=>e.code==='UPSTREAM_UNAVAILABLE');
+  await assert.rejects(service.rank(input),e => e instanceof Error && 'code' in e && e.code==='UPSTREAM_UNAVAILABLE');
 });
 
 test('a truncated but valid forecast is cached with known gaps until expiry',async t=>{
@@ -88,10 +89,11 @@ test('snapshot expiring while another source is fetched is not returned as fresh
   const service=createRankingService({repository,client,now:()=>new Date(ms)});
   await service.rank(input);ms+=HOUR-1;
   const marine=await repository.getForecast(location.id,'marine');
+  assert.ok(marine);
   await repository.putForecast({...marine,expiresAt:ms});
   const original=client.forecast;
   client.forecast=async request=>{ms+=2;return original(request);};
-  await assert.rejects(service.rank(input),e=>e.code==='UPSTREAM_UNAVAILABLE');
+  await assert.rejects(service.rank(input),e => e instanceof Error && 'code' in e && e.code==='UPSTREAM_UNAVAILABLE');
 });
 
 test('all-null weather cannot be reported as a usable forecast, even when applicability is unknown',async t=>{
@@ -99,9 +101,9 @@ test('all-null weather cannot be reported as a usable forecast, even when applic
   const client=fakeClient();const original=client.forecast;
   client.forecast=async request=>{
     const snapshot=await original(request);
-    for(const row of snapshot.hourly)for(const field of Object.keys(row))if(field!=='startTime')row[field]=null;
+    for(const row of snapshot.hourly)for(const field of Object.keys(row))if(field!=='startTime')row[field as Exclude<keyof HourlyRow, 'startTime'>]=null;
     return snapshot;
   };
   const service=createRankingService({repository,client,now:()=>new Date('2026-12-13T05:00:00Z')});
-  await assert.rejects(service.rank(input),e=>e.code==='UPSTREAM_UNAVAILABLE');
+  await assert.rejects(service.rank(input),e => e instanceof Error && 'code' in e && e.code==='UPSTREAM_UNAVAILABLE');
 });

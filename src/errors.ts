@@ -1,5 +1,10 @@
+import type { Issue } from './types.js';
+
 export class ServiceError extends Error {
-  constructor(code, message, options = {}) {
+  code: string;
+  retryAfterMs?: number;
+  issues?: Issue[];
+  constructor(code: string, message: string, options: ErrorOptions & { retryAfterMs?: number; issues?: Issue[] } = {}) {
     super(message, options);
     this.name = 'ServiceError';
     this.code = code;

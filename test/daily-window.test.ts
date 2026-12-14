@@ -1,8 +1,9 @@
+import type { HourlyRow } from '../src/types.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getDateWindow, aggregateWindow } from '../src/daily-window.js';
 
-function hour(date, h, values = {}) {
+function hour(date: string, h: number, values: Partial<HourlyRow> = {}): HourlyRow {
   return { startTime: Date.parse(`${date}T${String(h).padStart(2,'0')}:00:00Z`),
     temperatureC: 20, precipitationMm: 0, windKmh: 10, snowDepthM: 0.4, waveHeightM: 1, ...values };
 }
@@ -40,7 +41,7 @@ test('groups UTC instants by destination time, including half-hour offsets', () 
 });
 
 test('uses changed IANA offset after a DST transition for the activity window', () => {
-  for (const [day, startUtc] of [['2026-03-07',14],['2026-03-08',13],['2026-11-01',14]]) {
+  for (const [day, startUtc] of [['2026-03-07',14],['2026-03-08',13],['2026-11-01',14]] as const) {
     const rows = Array.from({ length: 9 }, (_, i) => hour(day, startUtc + i));
     assert.equal(aggregateWindow(rows, day, 'America/New_York').meanTemperatureC, 20);
   }
@@ -54,7 +55,7 @@ test('missing or duplicate hour intervals cannot masquerade as complete coverage
 
 test('missing or invalid measurements only invalidate dependent daily metrics', () => {
   for (const value of [null, NaN, -1, '0.3']) {
-    const rows = window(); rows[3].snowDepthM = value;
+    const rows = window(); rows[3].snowDepthM = value as number | null; // Deliberately malformed runtime input.
     const result = aggregateWindow(rows, '2026-12-13', 'UTC');
     assert.equal(result.minSnowDepthM, null);
     assert.equal(result.meanTemperatureC, 20);
@@ -65,6 +66,6 @@ test('missing or invalid measurements only invalidate dependent daily metrics', 
 test('rejects invalid clock/timezone and malformed normalized timestamps', () => {
   assert.throws(() => getDateWindow(new Date('bad'), 'UTC'), RangeError);
   assert.throws(() => getDateWindow(new Date(), 'not/a/timezone'), RangeError);
-  assert.throws(() => getDateWindow(new Date(), undefined), RangeError);
+  assert.throws(() => getDateWindow(new Date(), undefined as unknown as string), RangeError);
   assert.throws(() => aggregateWindow([{ startTime: NaN }], '2026-12-13', 'UTC'), RangeError);
 });

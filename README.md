@@ -1,6 +1,6 @@
 # Seven-day activity rankings
 
-A Node.js + GraphQL backend that accepts a city/town and country, then ranks **skiing, surfing, outdoor sightseeing, and indoor sightseeing** for each of the next seven days. It uses Open-Meteo weather and marine forecasts, persisted in SQLite with a one-hour cache. No frontend is included.
+A TypeScript backend using Node.js + GraphQL that accepts a city/town and country, then ranks **skiing, surfing, outdoor sightseeing, and indoor sightseeing** for each of the next seven days. It uses Open-Meteo weather and marine forecasts, persisted in SQLite with a one-hour cache. No frontend is included.
 
 ## Run
 
@@ -11,6 +11,8 @@ nvm use # optional if the required Node version is already active
 npm ci
 npm start
 ```
+
+`npm start` compiles TypeScript into `dist/` before starting the server.
 
 The API runs at `http://127.0.0.1:4000/graphql`. SQLite is created automatically at `./data/rankings.sqlite`; override with `PORT` or `DB_PATH`. Live requests require internet access, but no API key or separate database server.
 
@@ -23,8 +25,9 @@ curl -sS http://127.0.0.1:4000/graphql \
 See the [GraphQL schema](src/graphql/schema.graphql) for weather metrics, location candidates, source timestamps, and scoring reasons. CLI alternative: `npm run rank -- --city Mumbai --countryCode IN`.
 
 ```sh
-npm test      # 100 tests; no external API calls
-npm run check # JavaScript syntax checks
+npm test      # compile and run 100 tests; no external API calls
+npm run check # strict TypeScript type checking
+npm run build # compile code and copy the GraphQL schema into dist/
 ```
 
 Clean installation, live forecasts, and persistent cache reuse across server restarts have been verified.

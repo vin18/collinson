@@ -1,3 +1,5 @@
+import type { RankingRepository } from './repositories/contract.js';
+import type { WeatherClient, Location, LocationInput, Source, ForecastSnapshot, ForecastSource, ApplicabilityMap, RankingService } from './types.js';
 import { validateLocationInput, classifyLocationMatches } from './location-contract.js';
 import { getDateWindow } from './daily-window.js';
 import { buildRankings } from './ranking.js';
@@ -8,63 +10,63 @@ const HOUR = 3600000;
 const SEARCH_TTL = 7 * 24 * HOUR;
 const NOT_FOUND_TTL = 10 * 60000;
 const BACKOFF = 30000;
-const fresh = (entry, time) => entry && entry.fetchedAt <= time && entry.expiresAt > time;
+const fresh = (entry: { fetchedAt: number; expiresAt: number } | null, time: number) => entry && entry.fetchedAt <= time && entry.expiresAt > time;
 
 /** Database-agnostic application policy. Inject a repository, provider client, and clock. */
-export function createRankingService({ repository, client, now = () => new Date(), applicabilityFor = () => ({}) }) {
-  const inFlight = new Map();
-  const failures = new Map();
+export function createRankingService({ repository, client, now = () => new Date(), applicabilityFor = () => ({}) }: { repository: RankingRepository; client: WeatherClient; now?: () => Date; applicabilityFor?: (location: Location) => ApplicabilityMap | Promise<ApplicabilityMap> }): RankingService {
+  const inFlight = new Map<string, Promise<unknown>>();
+  const failures = new Map<string, { error: ServiceError; retryAt: number }>();
   const time = () => now().getTime();
 
-  async function storage(method, ...args) {
-    try { return await repository[method](...args); }
+  async function storage<T>(operation: () => Promise<T>): Promise<T> {
+    try { return await operation(); }
     catch (cause) { throw new ServiceError('STORAGE_ERROR', 'Persistent storage is unavailable.', { cause }); }
   }
 
-  function shared(key, operation) {
-    if (inFlight.has(key)) return inFlight.get(key);
+  function shared<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    if (inFlight.has(key)) return inFlight.get(key) as Promise<T>;
     const promise = Promise.resolve().then(operation).finally(() => inFlight.delete(key));
     inFlight.set(key, promise);
     return promise;
   }
 
-  async function upstream(key, operation) {
+  async function upstream<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const prior = failures.get(key);
     if (prior && prior.retryAt > time()) throw prior.error;
     failures.delete(key);
     try { return await operation(); }
     catch (cause) {
       const error = cause instanceof ServiceError ? cause
-        : new ServiceError(cause.code ?? 'UPSTREAM_UNAVAILABLE', 'Weather provider is unavailable.', { cause, retryAfterMs: cause.retryAfterMs });
+        : new ServiceError(cause instanceof Error && 'code' in cause && typeof cause.code === 'string' ? cause.code : 'UPSTREAM_UNAVAILABLE', 'Weather provider is unavailable.', { cause, retryAfterMs: cause instanceof Error && 'retryAfterMs' in cause && typeof cause.retryAfterMs === 'number' ? cause.retryAfterMs : undefined });
       failures.set(key, { error, retryAt: time() + Math.max(BACKOFF, error.retryAfterMs ?? 0) });
       throw error;
     }
   }
 
-  async function resolve(input) {
+  async function resolve(input: LocationInput) {
     const key = JSON.stringify([input.city.normalize('NFC').toLowerCase(), input.countryCode]);
     return shared(`search:${key}`, async () => {
-      const saved = await storage('getSearch', key);
-      if (fresh(saved, time())) return classifyLocationMatches(saved.candidates);
+      const saved = await storage(() => repository.getSearch(key));
+      if (saved && fresh(saved, time())) return classifyLocationMatches(saved.candidates);
       const candidates = await upstream(`search:${key}`, () => client.geocode(input));
       const fetchedAt = time();
-      await storage('putSearch', { key, candidates, fetchedAt, expiresAt: fetchedAt + (candidates.length ? SEARCH_TTL : NOT_FOUND_TTL) });
+      await storage(() => repository.putSearch({ key, candidates, fetchedAt, expiresAt: fetchedAt + (candidates.length ? SEARCH_TTL : NOT_FOUND_TTL) }));
       return classifyLocationMatches(candidates);
     });
   }
 
-  async function forecast(location, source, dates) {
+  async function forecast(location: Location, source: Source, dates: string[]) {
     const configKey = JSON.stringify([client.version, location.latitude, location.longitude, location.timeZone, source]);
     const key = JSON.stringify([location.id, source, configKey, dates[0], dates.at(-1)]);
     return shared(`forecast:${key}`, async () => {
-      const saved = await storage('getForecast', location.id, source);
+      const saved = await storage(() => repository.getForecast(location.id, source));
       // Known holes from a successful response are reused until expiry, not fetched on every request.
-      if (fresh(saved, time()) && time() - saved.fetchedAt < HOUR && saved.configKey === configKey
+      if (saved && fresh(saved, time()) && time() - saved.fetchedAt < HOUR && saved.configKey === configKey
         && dates.every(date => saved.requestedDates.includes(date))) return saved;
       const data = await upstream(`forecast:${key}`, () => client.forecast({ location, source, dates }));
       const fetchedAt = time();
       const snapshot = { ...data, locationId: location.id, configKey, fetchedAt, expiresAt: fetchedAt + HOUR };
-      await storage('putForecast', snapshot);
+      await storage(() => repository.putForecast(snapshot));
       return snapshot;
     });
   }
@@ -81,10 +83,10 @@ export function createRankingService({ repository, client, now = () => new Date(
       const dates = getDateWindow(evaluationTime, location.timeZone);
       // Resolve asynchronous evidence before fetching/checking forecast freshness.
       const applicability = await applicabilityFor(location);
-      const sourceNames = ['weather', 'marine'];
+      const sourceNames: Source[] = ['weather', 'marine'];
       const settled = await Promise.allSettled(sourceNames.map(source => forecast(location, source, dates)));
-      const usable = {};
-      const sources = {};
+      const usable: Partial<Record<Source, ForecastSnapshot>> = {};
+      const sources = {} as Record<Source, ForecastSource>;
       for (let index = 0; index < sourceNames.length; index++) {
         const source = sourceNames[index];
         const outcome = settled[index];

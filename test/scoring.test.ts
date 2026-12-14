@@ -1,3 +1,4 @@
+import type { Activity, DailyMetrics, Score } from '../src/types.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreActivity } from '../src/scoring.js';
@@ -5,10 +6,10 @@ import { scoreActivity } from '../src/scoring.js';
 const outdoor = { meanTemperatureC: 20, totalPrecipitationMm: 0, maxWindKmh: 10 };
 const skiing = { meanTemperatureC: -5, minSnowDepthM: 0.4, maxWindKmh: 10 };
 const surfing = { maxWaveHeightM: 1, maxWindKmh: 10 };
-const scored = (activity, metrics) => scoreActivity(activity, metrics, 'APPLICABLE');
+const scored = (activity: Activity, metrics: Partial<DailyMetrics>) => scoreActivity(activity, metrics, 'APPLICABLE');
 
 // Each fixture holds the other factors at Good to isolate exact rule boundaries.
-const boundaries = [
+const boundaries: [Activity, Partial<DailyMetrics>, keyof DailyMetrics, [number, Score][]][] = [
   ['OUTDOOR_SIGHTSEEING', outdoor, 'meanTemperatureC', [[4.99,1],[5,2],[14.99,2],[15,3],[25,3],[25.01,2],[35,2],[35.01,1]]],
   ['OUTDOOR_SIGHTSEEING', outdoor, 'totalPrecipitationMm', [[0,3],[1,3],[1.01,2],[5,2],[5.01,1]]],
   ['OUTDOOR_SIGHTSEEING', outdoor, 'maxWindKmh', [[19.99,3],[20,2],[39.99,2],[40,1]]],
@@ -68,7 +69,7 @@ test('known impossible activities remain unscored regardless of weather', () => 
 
 test('required missing or invalid data is unscored, even with another poor factor', () => {
   for (const value of [undefined, null, NaN, Infinity, -1, '0.3']) {
-    const result = scored('SKIING', { ...skiing, meanTemperatureC: 20, minSnowDepthM: value });
+    const result = scored('SKIING', { ...skiing, meanTemperatureC: 20, minSnowDepthM: value as number | null | undefined });
     assert.equal(result.status, 'DATA_UNAVAILABLE');
     assert.equal(result.score, null);
   }

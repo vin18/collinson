@@ -1,3 +1,6 @@
+import { fileURLToPath } from 'node:url';
+import type { TestContext } from 'node:test';
+import type { AddressInfo } from 'node:net';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -7,12 +10,12 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-async function directory(t) {
+async function directory(t: TestContext) {
   const path = await mkdtemp(join(tmpdir(), 'collinson-lifecycle-'));
   t.after(() => rm(path, {recursive:true,force:true})); return path;
 }
-function launch(t, env) {
-  const child = spawn(process.execPath, ['scripts/server.js'], { env: {...process.env,...env}, stdio:['ignore','pipe','pipe'] });
+function launch(t: TestContext, env: NodeJS.ProcessEnv) {
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../scripts/server.js', import.meta.url))], { env: {...process.env,...env}, stdio:['ignore','pipe','pipe'] });
   let output=''; child.stdout.on('data',chunk=>output+=chunk); child.stderr.on('data',chunk=>output+=chunk);
   const exited=once(child,'exit');
   const deadline=setTimeout(()=>child.kill('SIGKILL'),5000);
@@ -34,14 +37,14 @@ test('occupied port exits cleanly instead of leaving a partially started server'
   const path=await directory(t);
   const occupied=createServer();occupied.listen(0,'127.0.0.1');await once(occupied,'listening');
   t.after(()=>new Promise(resolve=>occupied.close(resolve)));
-  const process=launch(t,{PORT:String(occupied.address().port),DB_PATH:join(path,'occupied.sqlite')});
+  const process=launch(t,{PORT:String((occupied.address() as AddressInfo).port),DB_PATH:join(path,'occupied.sqlite')});
   assert.equal((await process.exited)[0],1); assert.match(process.output(),/EADDRINUSE/);
 });
 
 test('actual server entry point handles a local query and SIGTERM without external API calls',async t=>{
   const path=await directory(t);
   const process=launch(t,{PORT:'0',DB_PATH:join(path,'test.sqlite')});
-  const url=await new Promise((resolve,reject)=>{
+  const url=await new Promise<string>((resolve,reject)=>{
     process.child.stdout.on('data',()=>{const match=process.output().match(/http:\/\/127\.0\.0\.1:\d+\/graphql/);if(match)resolve(match[0]);});
     process.child.once('exit',()=>reject(new Error('Server exited before listening')));
   });

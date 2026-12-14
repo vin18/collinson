@@ -6,7 +6,7 @@ const validInput = { city: 'Mumbai', countryCode: 'IN' };
 const springfield = { id: 1, name: 'Springfield', countryCode: 'US', region: 'Illinois' };
 const otherSpringfield = { id: 2, name: 'Springfield', countryCode: 'US', region: 'Massachusetts' };
 
-function assertInvalid(input, field) {
+function assertInvalid(input: unknown, field: string) {
   const result = validateLocationInput(input);
   assert.equal(result.ok, false);
   assert.equal(result.error.code, 'BAD_USER_INPUT');

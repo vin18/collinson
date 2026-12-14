@@ -9,12 +9,17 @@
   },
   "packageManager": "npm@11.11.1",
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "check": "node scripts/check.js",
-    "rank": "node scripts/rank.js",
-    "start": "node scripts/server.js"
+    "build": "tsc && node dist/scripts/copy-assets.js",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "start": "npm run build && node --enable-source-maps dist/scripts/server.js",
+    "rank": "npm run build && node --enable-source-maps dist/scripts/rank.js"
   },
   "dependencies": {
     "graphql": "16.15.0"
+  },
+  "devDependencies": {
+    "@types/node": "25.9.13",
+    "typescript": "7.0.2"
   }
 }
