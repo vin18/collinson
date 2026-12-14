@@ -1,6 +1,6 @@
 # Seven-day activity ranking service
 
-**Status: Phases 1–5 implemented and tested.** GraphQL now exposes the existing city/country → Open-Meteo → SQLite cache → ranking service. Both the local server and CLI are available.
+**Status: Phases 1–6 implemented and tested.** GraphQL now exposes the existing city/country → Open-Meteo → SQLite cache → ranking service. Both the local server and CLI are available.
 
 The planned backend accepts a city/town and country, then ranks skiing, surfing, outdoor sightseeing, and indoor sightseeing for each of seven dates, including today in the destination timezone. Weather must be persisted. Applicability is scoped to the city/town; coordinates supplied by clients, reverse geocoding, and travel-radius searches are outside v1.
 
@@ -24,7 +24,7 @@ npm run check
 npm start
 ```
 
-The server listens at `http://127.0.0.1:4000/graphql` and uses `./data/rankings.sqlite`. Set `PORT` and/or `DB_PATH` to override those defaults. It is a local JSON API with no frontend, GraphiQL, or authentication layer. Ctrl-C/SIGTERM stops accepting requests, drains active requests, and closes SQLite.
+The server listens at `http://127.0.0.1:4000/graphql` and uses `./data/rankings.sqlite`. Set `PORT` and/or `DB_PATH` to override those defaults. It is a local JSON API with no frontend, GraphiQL, or authentication layer. Ctrl-C/SIGTERM stops accepting requests, drains normal active requests, and closes SQLite. A 15-second shutdown deadline forcibly closes stuck HTTP connections; completed requests close their keep-alive connection during shutdown. In-flight provider operations retain their existing five-second deadlines.
 
 Send a query:
 
@@ -51,10 +51,10 @@ GraphQL supports variables, operation names, aliases, fragments, and selected fi
 - Once execution begins, resolver errors return HTTP 200 with `data.activityRankings: null` and an error code: `BAD_USER_INPUT`, `UPSTREAM_UNAVAILABLE`, `UPSTREAM_INVALID_RESPONSE`, `STORAGE_ERROR`, or `INTERNAL_SERVER_ERROR`. Domain input errors retain field-level `issues`.
 - Operational errors use fixed public messages; unexpected errors do not expose stack traces, SQL, provider messages, or causes.
 - Location not-found/ambiguity and partial forecasts are normal typed data outcomes, not GraphQL exceptions.
-- Unsupported methods return 405; other paths 404; non-JSON content 415; bodies exceeding 64 KiB return 413. Parsing is capped at 10,000 GraphQL tokens. Mutation/subscription operations, batched request arrays, GET queries, and UI routes are not supported.
+- Unsupported methods return 405; other paths 404; non-JSON content 415; bodies exceeding 64 KiB (including chunked uploads) return 413; incomplete bodies exceeding ten seconds return 408. Oversized/timed-out connections are closed. Client disconnects do not break subsequent requests. Parsing is capped at 10,000 GraphQL tokens. Mutation/subscription operations, batched request arrays, GET queries, and UI routes are not supported.
 - Responses use `application/json` and `Cache-Control: no-store`. This prevents HTTP response reuse while preserving the existing one-hour database forecast cache.
 
-This is a minimal local JSON transport, not a claim of full GraphQL-over-HTTP content negotiation or production query-cost controls. The service, scoring rules, and database-swapping boundary are unchanged.
+This is a minimal local JSON transport, not a claim of full GraphQL-over-HTTP content negotiation or production query-cost controls. Scoring rules and the database-swapping boundary remain unchanged; Phase 6 hardens error paths without changing the one-hour TTL or no-expired-fallback policy.
 
 ## Implemented input contract
 
@@ -194,7 +194,7 @@ SQLite is both the durable store and the forecast cache; there is no Redis layer
 | Derived rankings | Recomputed per request, never persisted |
 | Failed provider request | Thirty-second in-process backoff, extended by Retry-After when supplied |
 
-At exactly `expiresAt`, data is expired. Expired data is **never returned as fallback**. Source fetch/expiry timestamps are exposed in UTC epoch milliseconds. Fetch time means retrieval time, not model initialization time; one-hour reuse is a bounded-fetch-age promise, not guaranteed access to the newest model run.
+At exactly `expiresAt`, data is expired. Expired data is **never returned as fallback**. Internal/CLI source fetch/expiry timestamps use UTC epoch milliseconds; GraphQL exposes ISO strings. Fetch time means retrieval time, not model initialization time; one-hour reuse is a bounded-fetch-age promise, not guaranteed access to the newest model run.
 
 Snapshots are invalidated by expiry, a newly requested date outside their attempted horizon, changed coordinates/timezone, or a changed provider/configuration version. A scoring-only change does not invalidate weather. The service uses normalized city/country keys for lookup caching and canonical location IDs for forecasts.
 
@@ -220,7 +220,7 @@ Latest-only snapshots avoid forecast history growth, but inactive locations/sear
 
 - Unusable/expired land data with failed refresh: controlled `UPSTREAM_UNAVAILABLE`; marine alone cannot supply the wind inputs required by our ratings.
 - Marine unavailable with fresh land: `PARTIAL`, with surfing unscored according to applicability/data status.
-- Some missing dates/metrics: retain seven dates and explicit missing-data statuses. A response with no usable weather assessment is an upstream error, even if structurally valid.
+- Some missing dates/metrics: retain seven dates and return `PARTIAL` independently of applicability. Unknown applicability stays unknown, but cannot hide incomplete weather behind `OK`. A response with no usable weather assessment is an upstream error, even if structurally valid.
 - Repository read/write failure: `STORAGE_ERROR`, including when an upstream fetch succeeded. No unpersisted fallback.
 - Invalid request: `BAD_USER_INPUT` before provider/storage access.
 
@@ -239,17 +239,25 @@ try {
 }
 ```
 
+## Operational handling
+
+- Applicability resolution happens before forecast retrieval/freshness checks, preventing asynchronous evidence lookup from making an otherwise-fresh response expire before scoring.
+- Unread upstream HTTP error bodies are cancelled to release connections. Invalid region metadata is rejected before persistence, not deferred to GraphQL serialization.
+- SQLite reads validate stored snapshot structure as well as JSON syntax; corrupt records return `STORAGE_ERROR`. The service does not silently bypass damaged storage or serve expired data.
+- The server emits concise JSON request logs with HTTP status, duration, and public error codes. It never logs query text, variables, city input, provider messages, SQL, or stack traces. Shutdown logs state whether forced connection closure was needed.
+- Provider deadlines, backoff, partial-result semantics, and explicit storage failures remain active through GraphQL. No retry loop, new stale-data allowance, or change to applicability inference was introduced.
+
 ## Verification
 
-**82 tests pass:** 68 existing tests plus 14 Phase 5 GraphQL/API/HTTP cases. New tests cover actual schema execution, input coercion, nullable scores/reasons/source metadata, all location outcomes, marine partial results, safe error codes, named operations/selection sets, bounded JSON transport, and persisted reuse after reopening SQLite through the GraphQL layer.
+**99 tests pass:** 82 earlier cases plus 17 Phase 6 regression/lifecycle cases. Coverage now includes expiry during asynchronous work, partial coverage under unknown applicability, simultaneous GraphQL outages/recovery, destination-local midnight/DST through the public API, malformed stored/provider data, chunked/stalled uploads, disconnect recovery, safe logs, graceful/forced connection shutdown, invalid startup configuration, occupied ports, and the real server process handling SIGTERM.
 
-The first Phase 5 test run had all 14 new tests failing against stubs while all 68 prior tests passed. After implementation, `npm test` and `npm run check` pass. Automated tests use fake provider responses and temporary/in-memory databases; none depend on live weather.
+The initial Phase 6 run had nine failures among 13 new tests. Fixes resolved them; a graceful-shutdown test also exposed keep-alive connections delaying normal closure, which was corrected. Four further lifecycle/disconnect checks were added; their intentional socket-reset handling was corrected in the test harness. Final `npm test` and `npm run check` pass. Automated tests use fake providers and temporary databases/loopback sockets; no external weather calls are needed.
 
-Separate live checks verified Open-Meteo/SQLite reuse in Phase 4. Phase 5 additionally starts the real server entry point on an ephemeral loopback port, queries Mumbai through HTTP, stops/restarts the process with the same temporary SQLite database, and checks that source timestamps are reused and shutdown is clean. Details and actual outcomes are recorded in NOTES.md.
+Earlier live checks verified Mumbai forecasts and SQLite reuse, including restarting the real GraphQL server with persisted source timestamps unchanged. Phase 6 uses deterministic fault injection and process tests instead of repeating live calls. See NOTES.md for phase-specific evidence.
 
 ## Remaining work
 
-Phase 5 is ready for review. Phase 6 will finish operational failure/edge-case verification, followed by Phase 7 reviewer handoff. See [NOTES.md](NOTES.md) for decisions, test evidence, and the incremental plan. No frontend, deployment, repository publication, or PostgreSQL adapter has been added.
+Phase 6 is ready for review. Phase 7 is the remaining reproducible-handoff/documentation review. See [NOTES.md](NOTES.md) for decisions, test evidence, and the incremental plan. No frontend, deployment, repository publication, or PostgreSQL adapter has been added.
 
 ## Sources
 

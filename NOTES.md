@@ -1,6 +1,6 @@
 # Working notes
 
-Current status: Phase 5 GraphQL integration implemented; all 82 tests pass. Typed schema, JSON HTTP endpoint, safe error mapping, and server entry point are recorded in Session 8 and README. Earlier session entries describe the state at that time and may contain superseded proposals.
+Current status: Phase 6 error handling and edge-case verification implemented; all 99 tests pass. Failure-path fixes, operational logs, and lifecycle evidence are recorded in Session 9 and README. Earlier session entries describe the state at that time and may contain superseded proposals.
 
 ## Session 1 — 2026-12-10: specification review only
 
@@ -148,7 +148,7 @@ Edge cases to retain: ambiguous city within a country, unknown city/country pair
 
 This is the current implementation plan, replacing the earlier coarse phase outline. Phases are reviewable increments, not calendar days. The seven-day requirement describes the forecast horizon.
 
-Status: Phases 0–4 completed for the reviewed scope. Phase 5 is implemented and ready for review (Session 8). Phases 6–7 have not started.
+Status: Phases 0–5 completed for the reviewed scope. Phase 6 is implemented and ready for review (Session 9). Phase 7 has not started.
 
 ### Working agreement for every phase
 
@@ -491,3 +491,43 @@ The default service still has no geographic applicability evidence, so actual li
 No frontend/GraphiQL, mutations/subscriptions, authentication, distributed coordination, production query-cost controls, or deployment. HTTP transport intentionally supports JSON POST only. Scoring, adapters, SQLite repository, freshness rules, and no-expired-fallback behavior are unchanged. Phase 6 has not started.
 
 Prepared a dedicated Phase 5 commit after the passing checks, as requested. No push or publication. The previous baseline commit b9c3422 is unchanged.
+
+## Session 9 — Phase 6 error handling and edge cases (2026-12-14)
+
+### Scope and discoveries
+
+User requested the next agreed phase: verify errors/edge cases and fix uncovered behavior. Continued the phase-commit workflow. Starting worktree was clean at Phase 5 commit 928a56c. No new product features, scoring thresholds, geographic applicability assumptions, database choice, TTL, or stale-fallback policy were introduced.
+
+Initial review identified two application gaps: asynchronous applicability work occurred after freshness checks, allowing data to expire before use; and response PARTIAL status depended on activity applicability, so unknown applicability could conceal missing weather. HTTP/upload/logging/shutdown and corrupted/provider metadata checks also needed integrated evidence.
+
+### Changes
+
+- ranking-service.js now resolves asynchronous applicability before retrieving/checking forecasts. It still captures request evaluation time once. Missing daily metrics produce PARTIAL independently of applicability; unknown statuses and null scores remain explicit.
+- Open-Meteo adapter cancels unused HTTP error bodies and validates optional region text before caching location candidates.
+- SQLite repository validates persisted forecast structure after parsing JSON and returns STORAGE_ERROR on corruption, preserving the repository error contract.
+- GraphQL HTTP server adds an explicit ten-second body deadline with 408 responses, handles aborted uploads without writing to a destroyed response, closes oversized/timed-out connections, and logs only status/duration/public error codes.
+- closeGraphQLServer drains normal requests with a fifteen-second forced-connection bound. Responses completed during shutdown close keep-alive connections instead of waiting for the force timer. Server entry point records shutdown outcome and handles close failures without unhandled promise rejection.
+- Added test/phase6.test.js and test/server-lifecycle.test.js. Updated README operational behavior and verification summary.
+
+### Test-first evidence
+
+1. Added 13 targeted regressions before fixes. Initial suite: 95 total, 86 passed, 9 failed (the 82 existing tests remained passing; four new scenarios already worked).
+2. Implemented the targeted fixes. 94 of 95 passed; the graceful-drain test exposed a keep-alive connection lingering until the forced-close timer.
+3. Added Connection: close to responses completed while the server is closing. All 95 tests passed.
+4. Added four final cases for invalid port/SQLite startup, occupied port, actual-process query/SIGTERM, and client-disconnect recovery. The disconnect test initially interpreted its intentional ECONNRESET as a failed close wait; corrected the harness to await close without rejecting the expected error.
+5. Final npm test: 99 passed, 0 failed, 0 cancelled. npm run check passed. git diff --check passed.
+
+### Scenario evidence
+
+- Public GraphQL coalesces simultaneous upstream failures, does not return expired data, and recovers after backoff.
+- Public GraphQL keeps the entire activity window for late-evening requests, changes date coverage at destination midnight, and handles the spring DST offset change without losing/duplicating a date.
+- Provider metadata corruption and malformed persisted snapshot shapes are classified before public serialization. A real closed SQLite repository maps to the public STORAGE_ERROR code.
+- Stalled/chunked oversized uploads, client disconnects, and subsequent requests are exercised on real loopback HTTP sockets.
+- Request logs contain only event/status/duration/error-code metadata. Private query content and internal error messages are absent.
+- Real subprocess tests cover invalid startup configuration, invalid SQLite files, occupied ports, a local introspection query, SIGTERM, and normal shutdown logging. Separate socket tests verify normal request draining and forced closure of unfinished uploads.
+
+### Limits and next step
+
+All Phase 6 checks are deterministic and use fake providers/temporary storage; no repeat live weather call was needed. Default real-world applicability remains unknown unless explicit evidence is injected. Forced shutdown bounds HTTP connections; it does not add a new cancellation protocol to the service, and pending provider calls retain their existing timeout bounds. There are still no distributed locks, production query-cost/rate-limit system, or authentication layer in this local take-home.
+
+Phase 6 is ready for review and a dedicated commit. Do not start Phase 7 or push/publish automatically.

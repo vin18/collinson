@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { once } from 'node:events';
-import { createGraphQLServer } from '../src/graphql/server.js';
+import { createGraphQLServer, closeGraphQLServer } from '../src/graphql/server.js';
 import { createRankingService } from '../src/ranking-service.js';
 import { SqliteRepository } from '../src/repositories/sqlite.js';
 import { createOpenMeteoClient } from '../src/adapters/open-meteo.js';
@@ -15,14 +15,21 @@ try {
   await mkdir(dirname(databasePath), { recursive: true });
   repository = new SqliteRepository(databasePath);
   const service = createRankingService({ repository, client: createOpenMeteoClient() });
-  server = createGraphQLServer({ service });
+  server = createGraphQLServer({ service, logger: record => console.log(JSON.stringify(record)) });
   server.listen(port, '127.0.0.1');
   await once(server, 'listening');
   console.log(`GraphQL listening at http://127.0.0.1:${server.address().port}/graphql`);
   let closing = false;
-  const shutdown = () => {
+  const shutdown = async () => {
     if (closing) return; closing = true;
-    server.close(async () => { await repository.close(); });
+    try {
+      const { forced } = await closeGraphQLServer(server);
+      await repository.close();
+      console.log(JSON.stringify({ event: 'shutdown', forced }));
+    } catch {
+      console.error(JSON.stringify({ event: 'shutdown_failed' }));
+      process.exitCode = 1;
+    }
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

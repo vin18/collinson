@@ -28,6 +28,8 @@ export function createOpenMeteoClient({ fetchImpl = globalThis.fetch, timeoutMs 
       return await Promise.race([timeout, (async () => {
         const response = await fetchImpl(url, { signal: controller.signal });
         if (!response.ok) {
+          // Release an unread error body so the HTTP connection can be reclaimed.
+          try { await response.body?.cancel(); } catch { /* Preserve the HTTP failure. */ }
           const retry = response.headers?.get('retry-after');
           const seconds = retry === null || retry === undefined ? NaN : Number(retry);
           const retryAfterMs = Number.isFinite(seconds) ? Math.max(0, seconds * 1000)
@@ -59,7 +61,7 @@ export function createOpenMeteoClient({ fetchImpl = globalThis.fetch, timeoutMs 
         if (!candidate || typeof candidate !== 'object' || typeof candidate.country_code !== 'string' || !/^[A-Z]{2}$/.test(candidate.country_code)) throw invalid();
         // Never allow a provider result outside the explicitly requested country.
         if (candidate.country_code !== countryCode) continue;
-        if (typeof candidate.feature_code !== 'string') throw invalid();
+        if (typeof candidate.feature_code !== 'string' || (candidate.admin1 != null && typeof candidate.admin1 !== 'string')) throw invalid();
         if (!candidate.feature_code.startsWith('PPL')) continue;
         if (!Number.isSafeInteger(candidate.id) || candidate.id <= 0 || typeof candidate.name !== 'string' || !candidate.name.trim()
           || !coordinatesValid(candidate) || typeof candidate.timezone !== 'string') throw invalid();

@@ -63,7 +63,17 @@ export class SqliteRepository {
   async getForecast(locationId, source) {
     try {
       const row = this.#db.prepare('SELECT payload FROM forecast_snapshots WHERE location_id = ? AND source = ?').get(locationId, source);
-      return row ? JSON.parse(row.payload) : null;
+      if (!row) return null;
+      const snapshot = JSON.parse(row.payload);
+      const fields = source === 'weather' ? ['temperatureC', 'precipitationMm', 'windKmh', 'snowDepthM'] : ['waveHeightM'];
+      if (!snapshot || snapshot.locationId !== locationId || snapshot.source !== source
+        || typeof snapshot.configKey !== 'string' || !Number.isFinite(snapshot.fetchedAt) || !Number.isFinite(snapshot.expiresAt)
+        || !Array.isArray(snapshot.requestedDates) || !snapshot.requestedDates.every(date => typeof date === 'string')
+        || !Array.isArray(snapshot.hourly) || !snapshot.hourly.every(hour => hour && Number.isFinite(hour.startTime)
+          && fields.every(field => hour[field] === null || Number.isFinite(hour[field])))) {
+        throw new Error('Stored forecast does not match the repository contract.');
+      }
+      return snapshot;
     } catch (cause) { throw this.#error(cause); }
   }
 

@@ -79,6 +79,8 @@ export function createRankingService({ repository, client, now = () => new Date(
       if (resolution.status !== 'RESOLVED') return resolution;
       const location = resolution.location;
       const dates = getDateWindow(evaluationTime, location.timeZone);
+      // Resolve asynchronous evidence before fetching/checking forecast freshness.
+      const applicability = await applicabilityFor(location);
       const sourceNames = ['weather', 'marine'];
       const settled = await Promise.allSettled(sourceNames.map(source => forecast(location, source, dates)));
       const usable = {};
@@ -97,12 +99,12 @@ export function createRankingService({ repository, client, now = () => new Date(
       if (!usable.weather) throw new ServiceError('UPSTREAM_UNAVAILABLE', 'No fresh land forecast is available.');
       const marineByTime = new Map((usable.marine?.hourly ?? []).map(row => [row.startTime, row.waveHeightM]));
       const hourly = usable.weather.hourly.map(row => ({ ...row, waveHeightM: marineByTime.get(row.startTime) ?? null }));
-      const applicability = await applicabilityFor(location);
       const ranking = buildRankings({ timeZone: location.timeZone, hourly, applicability, now: () => evaluationTime });
       // Check measurement usability independently of geographic applicability.
       const hasUsableWeather = ranking.days.some(day => ACTIVITIES.some(activity => scoreActivity(activity, day.metrics, 'APPLICABLE').status === 'SCORED'));
       if (!hasUsableWeather) throw new ServiceError('UPSTREAM_UNAVAILABLE', 'No usable weather measurements are available.');
-      const gaps = ranking.days.some(day => day.activities.some(activity => activity.status === 'DATA_UNAVAILABLE'));
+      // Coverage is independent of whether an activity can be assessed geographically.
+      const gaps = ranking.days.some(day => Object.values(day.metrics).some(value => value === null));
       return { status: !usable.marine || gaps ? 'PARTIAL' : 'OK', location, sources, ranking };
     },
   };
